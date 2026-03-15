@@ -1,0 +1,2 @@
+"""Infrastructure-facing adapter implementations."""
+

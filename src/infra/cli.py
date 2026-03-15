@@ -1,0 +1,19 @@
+import argparse
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class CliArgs:
+    user_message: str
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Math Tutor Agent")
+    parser.add_argument("user_message", nargs="?", default="2 + 2")
+    return parser
+
+
+def parse_args() -> CliArgs:
+    args = build_parser().parse_args()
+    return CliArgs(user_message=args.user_message)
+

@@ -134,9 +134,31 @@ Recommended initial layout:
 |   `-- __init__.py
 |-- tests/
 |   |-- unit/
-|   |   |-- test_arithmetic_tool.py
-|   |   |-- test_arithmetic_planner.py
-|   |   `-- test_arithmetic_result_reflector.py
+|   |   |-- domain/
+|   |   |   |-- test_question.py
+|   |   |   |-- test_goal.py
+|   |   |   |-- test_plan.py
+|   |   |   |-- test_observation.py
+|   |   |   |-- test_answer.py
+|   |   |   |-- test_tool.py
+|   |   |   `-- test_error.py
+|   |   |-- application/
+|   |   |   |-- test_runtime.py
+|   |   |   `-- policies/
+|   |   |       `-- test_retry.py
+|   |   |-- adapters/
+|   |   |   |-- tools/
+|   |   |   |   `-- test_arithmetic.py
+|   |   |   |-- planners/
+|   |   |   |   `-- test_arithmetic.py
+|   |   |   |-- reflectors/
+|   |   |   |   `-- test_arithmetic_result.py
+|   |   |   `-- telemetry/
+|   |   |       `-- test_structlog_adapter.py
+|   |   `-- infra/
+|   |       |-- test_cli.py
+|   |       |-- test_logging.py
+|   |       `-- test_settings.py
 |   |-- integration/
 |   |   `-- test_runtime_arithmetic.py
 |   `-- __init__.py
@@ -153,6 +175,20 @@ How the repo grows in later phases:
 - add new ports only when a true architectural boundary appears
 - add provider adapters under focused folders such as `src/adapters/llm/`, `src/adapters/memory/`, `src/adapters/retrieval/`, and `src/adapters/mcp/`
 - add application services when logic does not belong in the runtime or adapters
+
+## Test Organization
+
+Tests should mirror the source tree instead of accumulating in broad top-level files.
+
+Conventions:
+
+- keep unit tests under `tests/unit/` and integration tests under `tests/integration/`
+- mirror `src/` inside `tests/unit/`, for example `src/domain/answer.py` maps to `tests/unit/domain/test_answer.py`
+- prefer one test module per production module
+- when multiple assertions target the same source file, keep them together in that file instead of splitting by behavior into separate top-level test files
+- avoid catch-all files such as `test_domain_models.py` once the codebase has multiple modules in a package
+- name test files after the implementation they cover, not after a phase or a generic category
+- when a new source module is added, add or extend the matching test module in the mirrored test directory
 
 ## Canonical Data Flow
 
