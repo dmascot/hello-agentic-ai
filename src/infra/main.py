@@ -1,10 +1,12 @@
 import asyncio
 
-from adapters.planners.arithmetic import ArithmeticPlanner
-from adapters.reflectors.arithmetic_result import ArithmeticResultReflector
+from adapters.planners.math import MathPlanner
+from adapters.reflectors.math_result import MathResultReflector
 from adapters.tools.arithmetic import ArithmeticTool
 from adapters.tools.executor import LocalToolExecutor
 from adapters.tools.registry import ToolRegistry
+from adapters.tools.trig import TrigTool
+from adapters.tools.vector import VectorTool
 from application.runtime import AgentRuntime
 from domain.goal import Goal
 from infra.cli import parse_args
@@ -16,11 +18,13 @@ def main() -> None:
     settings = Settings()
     configure_logging(settings.log_level)
     args = parse_args()
+    tool_registry = ToolRegistry([ArithmeticTool(), TrigTool(), VectorTool()])
+    tool_executor = LocalToolExecutor(tool_registry)
 
     runtime = AgentRuntime(
-        planner=ArithmeticPlanner(),
-        reflector=ArithmeticResultReflector(),
-        tools=LocalToolExecutor(ToolRegistry([ArithmeticTool()])),
+        planner=MathPlanner(),
+        reflector=MathResultReflector(),
+        tools=tool_executor,
     )
     result = asyncio.run(
         runtime.run(

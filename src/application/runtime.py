@@ -43,6 +43,17 @@ class AgentRuntime:
                 continue
 
             if step.kind == "finish":
+                if not observations and step.final_message is not None:
+                    return AgentResult(
+                        final_message=step.final_message,
+                        observations=observations,
+                        reflection={
+                            "status": "error",
+                            "category": "validation_error",
+                            "code": step.rationale or "unsupported_request",
+                            "final_message": step.final_message,
+                        },
+                    )
                 reflection = await self._reflector.reflect(goal, observations)
                 final_message = step.final_message or str(reflection["final_message"])
                 return AgentResult(

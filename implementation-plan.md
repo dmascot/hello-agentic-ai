@@ -355,7 +355,60 @@ Definition of done:
 - invalid vector shapes and ambiguous requests fail predictably
 - the phase adds no LLM dependency
 
-## Phase 3: Reflection and Retry
+## Phase 3: Composed Deterministic Math Expressions
+
+Objective:
+Support safe multi-part deterministic expressions such as trig inside arithmetic.
+
+Scope:
+- extend deterministic math solving beyond one tool call per user request
+- support expressions such as `sin(90 degrees) + cos(90 degrees)`
+- keep explicit mode handling for trig inside composed expressions
+- preserve safe parsing and deterministic execution
+
+Key behaviors:
+- parse mixed arithmetic and trig expressions safely
+- evaluate composed deterministic expressions without `eval`
+- reject unsupported functions or malformed composed expressions cleanly
+- keep execution deterministic and testable
+
+Production concerns:
+- safe parsing for nested deterministic math expressions
+- explicit angle-mode handling inside larger expressions
+- bounded supported syntax rather than general symbolic math
+
+Deliverables:
+- deterministic support for arithmetic expressions containing trig calls
+- tests for mixed expressions and failure cases
+- clear user-facing errors for malformed composed expressions
+
+Explicit choices:
+- keep this phase deterministic and local; no LLM planning involved
+- prefer extending deterministic math parsing rather than introducing multi-step planner decomposition yet
+- support only allowlisted functions such as `sin`, `cos`, and `tan`
+- require trig mode to remain explicit inside composed expressions, for example `sin(90 degrees)`
+- continue using safe parsing rather than Python `eval`
+
+Acceptance criteria:
+- supported mixed expressions such as `sin(90 degrees) + cos(90 degrees)` run end-to-end
+- composed expressions fail predictably when trig mode is missing or syntax is malformed
+- deterministic correctness is covered by tests
+- the phase introduces no LLM or remote dependency
+
+Delivery checklist:
+- extend deterministic math parsing to recognize embedded trig calls
+- validate explicit degree/radian mode inside composed expressions
+- add unit tests for mixed arithmetic and trig expressions
+- add integration tests for successful and failing composed-expression flows
+- document supported composed expression syntax
+
+Definition of done:
+- supported composed deterministic expressions run end-to-end through the CLI
+- malformed composed expressions return stable validation-style errors
+- tests cover both mixed-expression success and predictable failure behavior
+- the runtime architecture remains deterministic and local
+
+## Phase 4: Reflection and Retry
 
 Objective:
 Introduce self-correction without introducing LLM complexity yet.
@@ -405,7 +458,7 @@ Definition of done:
 - integration tests prove both recovery and exhaustion paths
 - no infinite or silent retry loops are possible
 
-## Phase 4: LLM as Structured Planner
+## Phase 5: LLM as Structured Planner
 
 Objective:
 Introduce LLM safely.
@@ -470,7 +523,7 @@ Definition of done:
 - planner fallback behavior is tested and observable
 - provider routing is configuration-driven rather than hardcoded
 
-## Phase 5: LLM as Explainer
+## Phase 6: LLM as Explainer
 
 Objective:
 Use the LLM where it adds real value without risking correctness.
@@ -549,7 +602,7 @@ Initial schema shape:
 - `tool_call`: present only for `tool`
 - `final_message`: present only for `finish`
 
-This should be introduced in Phase 4 and then reused in later phases for memory-aware and retrieval-aware planning.
+This should be introduced in Phase 5 and then reused in later phases for memory-aware and retrieval-aware planning.
 
 ## Naming Convention
 
@@ -652,7 +705,7 @@ Evaluation goals:
 Recommended implementation choice:
 - keep a versioned golden dataset in the repository and run it in CI for deterministic phases and nightly for provider-dependent phases
 
-## Phase 6: Short-Term Memory
+## Phase 7: Short-Term Memory
 
 Objective:
 Support follow-up questions within a session.
@@ -701,7 +754,7 @@ Definition of done:
 - planner and reflector both consume state without introducing hidden globals
 - tests verify session context changes behavior in expected ways
 
-## Phase 7: Long-Term Memory
+## Phase 8: Long-Term Memory
 
 Objective:
 Persist useful information across sessions.
@@ -752,7 +805,7 @@ Definition of done:
 - storage implementation can change without application-layer refactors
 - tests cover insert, query, and retrieval filtering behavior
 
-## Phase 8: RAG for Grounding
+## Phase 9: RAG for Grounding
 
 Objective:
 Ground explanations and advanced math help in documents.
@@ -806,7 +859,7 @@ Definition of done:
 - citations are present and testable for grounded flows
 - vector store remains replaceable behind the retrieval port
 
-## Phase 9: MCP Integration
+## Phase 10: MCP Integration
 
 Objective:
 Allow the agent to use external tools or expose its own capabilities.
@@ -855,7 +908,7 @@ Definition of done:
 - MCP failures do not break local execution paths
 - capability discovery and invocation behavior are covered by tests
 
-## Phase 10: Production Hardening
+## Phase 11: Production Hardening
 
 Objective:
 Make the system operational, not just functional.
@@ -971,6 +1024,7 @@ This order keeps the project coherent and teachable.
 8. Phase 8
 9. Phase 9
 10. Phase 10
+11. Phase 11
 
 Do not introduce memory before the runtime loop is stable.
 Do not introduce RAG before the LLM planner is safe.
@@ -1001,6 +1055,7 @@ Golden examples should include:
 
 The first serious milestone should be:
 - deterministic arithmetic, trig, and vector tools
+- composed deterministic expressions with explicit trig mode
 - retry-aware runtime
 - clean architecture boundaries
 - structured logs
@@ -1018,7 +1073,7 @@ What it is:
 - `reason -> act -> observe -> repeat`
 
 How it is used here:
-- introduced in structured form in Phase 4
+- introduced in structured form in Phase 5
 - the LLM can produce short reasoning summaries and explicit tool actions
 - the runtime only executes validated action fields
 
@@ -1039,7 +1094,7 @@ What it is:
 - retrieve relevant documents first, then generate or explain using them
 
 How it is used here:
-- introduced in Phase 8
+- introduced in Phase 9
 - the agent retrieves formula sheets, notes, or worked examples before explanation
 
 Why it is used:
@@ -1053,7 +1108,7 @@ What it is:
 - in-session state that lasts for one conversation or run
 
 How it is used here:
-- introduced in Phase 6
+- introduced in Phase 7
 - stores recent questions, tool outputs, last answer, and preferences
 
 Why it is used:
@@ -1067,7 +1122,7 @@ What it is:
 - persistent storage of useful information across sessions
 
 How it is used here:
-- introduced in Phase 7
+- introduced in Phase 8
 - stores user preferences, solved examples, and prior useful artifacts
 
 Why it is used:
@@ -1082,7 +1137,7 @@ What it is:
 - a standard way for models/agents to discover and use tools or context providers
 
 How it is used here:
-- introduced in Phase 9
+- introduced in Phase 10
 - the agent can consume external MCP tools or expose its own capabilities through MCP
 
 Why it is used:
@@ -1096,7 +1151,7 @@ What it is:
 - a deterministic or safer backup path when the primary planner fails
 
 How it is used here:
-- introduced alongside the LLM planner in Phase 4
+- introduced alongside the LLM planner in Phase 5
 - invalid or unsafe LLM plans fall back to deterministic planning
 
 Why it is used:

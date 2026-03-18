@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Any, Literal
 
-FieldType = Literal["str", "int", "float", "bool"]
+FieldType = Literal["str", "int", "float", "bool", "list"]
 
 
 @dataclass(frozen=True)

@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from domain.tool import ToolContract, ToolResult
+from domain.tool_names import ARITHMETIC_TOOL_NAME
 
 MAX_EXPRESSION_LENGTH = 200
 ALLOWED_EXPRESSION_PATTERN = re.compile(r"^[\d\s+\-*/().]+$")
@@ -34,7 +35,7 @@ class ArithmeticToolOutput(BaseModel):
 
 
 class ArithmeticTool:
-    name = "math.arithmetic"
+    name = ARITHMETIC_TOOL_NAME
     description = "Safely evaluate a basic arithmetic expression."
     contract = ToolContract(
         required=("expression",),
