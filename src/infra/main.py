@@ -4,6 +4,7 @@ from adapters.planners.math import MathPlanner
 from adapters.reflectors.math_result import MathResultReflector
 from adapters.tools.arithmetic import ArithmeticTool
 from adapters.tools.executor import LocalToolExecutor
+from adapters.tools.expression import ExpressionTool
 from adapters.tools.registry import ToolRegistry
 from adapters.tools.trig import TrigTool
 from adapters.tools.vector import VectorTool
@@ -18,7 +19,7 @@ def main() -> None:
     settings = Settings()
     configure_logging(settings.log_level)
     args = parse_args()
-    tool_registry = ToolRegistry([ArithmeticTool(), TrigTool(), VectorTool()])
+    tool_registry = ToolRegistry([ArithmeticTool(), ExpressionTool(), TrigTool(), VectorTool()])
     tool_executor = LocalToolExecutor(tool_registry)
 
     runtime = AgentRuntime(

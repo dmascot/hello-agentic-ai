@@ -2,7 +2,12 @@ import asyncio
 
 from adapters.planners.math import MathPlanner
 from domain.goal import Goal
-from domain.tool_names import ARITHMETIC_TOOL_NAME, TRIG_TOOL_NAME, VECTOR_TOOL_NAME
+from domain.tool_names import (
+    ARITHMETIC_TOOL_NAME,
+    EXPRESSION_TOOL_NAME,
+    TRIG_TOOL_NAME,
+    VECTOR_TOOL_NAME,
+)
 
 
 def test_math_planner_routes_arithmetic_requests() -> None:
@@ -41,6 +46,66 @@ def test_math_planner_routes_trig_requests() -> None:
     }
 
 
+def test_math_planner_defaults_numeric_trig_requests_to_degrees() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "sin(90)",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == TRIG_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {
+        "function": "sin",
+        "value": 90.0,
+        "mode": "degrees",
+    }
+
+
+def test_math_planner_treats_pi_trig_requests_as_radians() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "sin(pi/2)",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == TRIG_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {
+        "function": "sin",
+        "value": 1.5707963267948966,
+        "mode": "radians",
+    }
+
+
+def test_math_planner_routes_extended_trig_requests() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "sec(pi/3)",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == TRIG_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {
+        "function": "sec",
+        "value": 1.0471975511965976,
+        "mode": "radians",
+    }
+
+
 def test_math_planner_routes_vector_requests() -> None:
     planner = MathPlanner()
 
@@ -58,6 +123,24 @@ def test_math_planner_routes_vector_requests() -> None:
         "operation": "dot",
         "vector_a": [1.0, 2.0],
         "vector_b": [3.0, 4.0],
+    }
+
+
+def test_math_planner_routes_composed_math_expressions_to_arithmetic_tool() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "sin(90 degrees) + cos(90 degrees)",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == EXPRESSION_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {
+        "expression": "sin(90 degrees) + cos(90 degrees)",
     }
 
 

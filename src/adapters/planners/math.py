@@ -1,23 +1,25 @@
 import ast
 import re
 
+from adapters.tools.trig_support import parse_trig_value, split_trig_body
 from domain.goal import Goal
 from domain.observation import Observation
 from domain.plan import Plan, PlanStep, ToolCall
-from domain.tool_names import ARITHMETIC_TOOL_NAME, TRIG_TOOL_NAME, VECTOR_TOOL_NAME
+from domain.tool_names import (
+    ARITHMETIC_TOOL_NAME,
+    EXPRESSION_TOOL_NAME,
+    TRIG_TOOL_NAME,
+    VECTOR_TOOL_NAME,
+)
 
 ARITHMETIC_PATTERN = re.compile(r"^[\d\s+\-*/().]+$")
-TRIG_PATTERNS = (
+COMPOSED_MATH_PATTERN = re.compile(r"\b(sin|cos|tan|sec|csc|cot)\s*\(", re.IGNORECASE)
+TRIG_CALL_PATTERNS = (
     re.compile(
-        r"^(?P<function>sin|cos|tan)\s*\(\s*(?P<value>[-+]?\d+(?:\.\d+)?)\s+"
-        r"(?P<mode>degrees|radians)\s*\)$",
+        r"^(?P<function>sin|cos|tan|sec|csc|cot)\s*\(\s*(?P<body>[^()]+?)\s*\)$",
         re.IGNORECASE,
     ),
-    re.compile(
-        r"^(?P<function>sin|cos|tan)\s+(?P<value>[-+]?\d+(?:\.\d+)?)\s+"
-        r"(?P<mode>degrees|radians)$",
-        re.IGNORECASE,
-    ),
+    re.compile(r"^(?P<function>sin|cos|tan|sec|csc|cot)\s+(?P<body>.+)$", re.IGNORECASE),
 )
 VECTOR_OPERATION_PATTERN = re.compile(
     r"^vector\s+(?P<operation>add|dot|norm|scalar_mul|scale)\b(?P<body>.*)$",
@@ -39,16 +41,30 @@ class MathPlanner:
         if not message:
             return self._unsupported_plan("Request must not be empty.")
 
-        trig_tool_call = self._build_trig_call(message)
+        trig_tool_call = self._build_standalone_trig_call(message)
         if trig_tool_call is not None:
             return self._tool_plan(
                 trig_tool_call,
-                "Route the request to the trigonometric tool with explicit mode.",
+                "Route the request to the trigonometric tool with inferred or explicit mode.",
             )
 
         vector_plan = self._build_vector_plan(message)
         if vector_plan is not None:
             return vector_plan
+
+        if COMPOSED_MATH_PATTERN.search(message):
+            return self._tool_plan(
+                ToolCall(tool_name=EXPRESSION_TOOL_NAME, tool_input={"expression": message}),
+                "Evaluate the composed deterministic expression with the dedicated "
+                "expression tool.",
+            )
+
+        lowered = message.lower()
+        if lowered.startswith(("sin", "cos", "tan", "sec", "csc", "cot")):
+            return self._unsupported_plan(
+                "Trig requests must use a valid value, for example `sin(90)`, "
+                "`sec(pi/3)`, or `cot(45 degrees)`."
+            )
 
         if ARITHMETIC_PATTERN.fullmatch(message):
             return self._tool_plan(
@@ -61,27 +77,22 @@ class MathPlanner:
             "or vector commands like `vector add [1, 2] [3, 4]`."
         )
 
-    def _build_trig_call(self, message: str) -> ToolCall | None:
-        for pattern in TRIG_PATTERNS:
+    def _build_standalone_trig_call(self, message: str) -> ToolCall | None:
+        for pattern in TRIG_CALL_PATTERNS:
             match = pattern.fullmatch(message)
             if match is None:
                 continue
+            body = match.group("body")
+            if any(symbol in body for symbol in ("+", "-", "*", "/")) and "pi" not in body.lower():
+                continue
+            value_expression, mode = split_trig_body(match.group("body"))
+            value, resolved_mode = parse_trig_value(value_expression, mode)
             return ToolCall(
                 tool_name=TRIG_TOOL_NAME,
                 tool_input={
                     "function": match.group("function").lower(),
-                    "value": float(match.group("value")),
-                    "mode": match.group("mode").lower(),
-                },
-            )
-
-        lowered = message.lower()
-        if lowered.startswith(("sin", "cos", "tan")):
-            return ToolCall(
-                tool_name="finish.unsupported",
-                tool_input={
-                    "message": "Trig requests must specify `degrees` or `radians`, "
-                    "for example `sin(90 degrees)`.",
+                    "value": value,
+                    "mode": resolved_mode,
                 },
             )
         return None
@@ -158,8 +169,6 @@ class MathPlanner:
         return [float(item) for item in parsed]
 
     def _tool_plan(self, tool_call: ToolCall, rationale: str) -> Plan:
-        if tool_call.tool_name == "finish.unsupported":
-            return self._unsupported_plan(str(tool_call.tool_input["message"]))
         return Plan(
             steps=[
                 PlanStep(kind="tool", rationale=rationale, tool_call=tool_call),

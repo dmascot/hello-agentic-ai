@@ -1,4 +1,3 @@
-import math
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -6,11 +5,13 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from domain.tool import ToolContract, ToolResult
 from domain.tool_names import TRIG_TOOL_NAME
 
+from .trig_support import TrigFunction, evaluate_trig
+
 
 class TrigToolInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    function: Literal["sin", "cos", "tan"]
+    function: TrigFunction
     value: float
     mode: Literal["degrees", "radians"]
 
@@ -18,7 +19,7 @@ class TrigToolInput(BaseModel):
 class TrigToolOutput(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    function: Literal["sin", "cos", "tan"]
+    function: TrigFunction
     input_value: float
     mode: Literal["degrees", "radians"]
     value: float
@@ -39,16 +40,14 @@ class TrigTool:
         except ValidationError as exc:
             return self._validation_error("Invalid trig tool input.", errors=exc.errors())
 
-        angle = payload.value
-        if payload.mode == "degrees":
-            angle = math.radians(angle)
-
-        operations = {
-            "sin": math.sin,
-            "cos": math.cos,
-            "tan": math.tan,
-        }
-        value = operations[payload.function](angle)
+        try:
+            value = evaluate_trig(
+                function=payload.function,
+                value=payload.value,
+                mode=payload.mode,
+            )
+        except ValueError as exc:
+            return self._validation_error(str(exc), function=payload.function, value=payload.value)
         output = TrigToolOutput(
             function=payload.function,
             input_value=payload.value,
