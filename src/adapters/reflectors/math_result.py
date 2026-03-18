@@ -11,15 +11,29 @@ class MathResultReflector:
                 "status": "error",
                 "category": "internal_error",
                 "code": "missing_observation",
+                "reason": "missing_observation",
+                "retryable": True,
                 "final_message": "I could not produce a result.",
             }
 
         latest = observations[-1]
+        if latest.event == "planner_error":
+            return {
+                "status": "error",
+                "category": latest.data.get("category", "planner_error"),
+                "code": latest.data.get("code", "planner_invalid_plan"),
+                "reason": "planner_invalid_plan",
+                "retryable": True,
+                "final_message": latest.data.get("error", "The planner produced an invalid plan."),
+            }
+
         if latest.event != "tool_result":
             return {
                 "status": "error",
                 "category": "internal_error",
                 "code": "unexpected_observation",
+                "reason": "unexpected_observation",
+                "retryable": True,
                 "final_message": "I could not interpret the tool output.",
             }
 
@@ -28,6 +42,8 @@ class MathResultReflector:
                 "status": "error",
                 "category": latest.data.get("category", "validation_error"),
                 "code": latest.data.get("code", "tool_error"),
+                "reason": "tool_failed" if not latest.data.get("retryable") else "invalid_result",
+                "retryable": bool(latest.data.get("retryable", False)),
                 "final_message": latest.data.get("error", "I could not solve that request."),
             }
 
@@ -36,6 +52,7 @@ class MathResultReflector:
             return {
                 "status": "success",
                 "value": value,
+                "retryable": False,
                 "final_message": self._format_scalar(value),
             }
 
@@ -43,6 +60,7 @@ class MathResultReflector:
             return {
                 "status": "success",
                 "value": value,
+                "retryable": False,
                 "final_message": self._format_vector(value),
             }
 
@@ -50,6 +68,8 @@ class MathResultReflector:
             "status": "error",
             "category": "internal_error",
             "code": "invalid_tool_result",
+            "reason": "invalid_result",
+            "retryable": True,
             "final_message": "The math tool returned an invalid result.",
         }
 

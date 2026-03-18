@@ -18,6 +18,7 @@ def test_math_result_reflector_formats_scalar_results() -> None:
     assert reflection == {
         "status": "success",
         "value": 8,
+        "retryable": False,
         "final_message": "8",
     }
 
@@ -35,6 +36,7 @@ def test_math_result_reflector_formats_vector_results() -> None:
     assert reflection == {
         "status": "success",
         "value": [4.0, 6.0],
+        "retryable": False,
         "final_message": "[4, 6]",
     }
 
@@ -61,3 +63,4 @@ def test_math_result_reflector_returns_tool_errors() -> None:
 
     assert reflection["status"] == "error"
     assert reflection["final_message"] == "Vector dimensions must match."
+    assert reflection["reason"] == "tool_failed"

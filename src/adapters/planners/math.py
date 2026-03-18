@@ -35,17 +35,19 @@ class MathPlanner:
         history: list[Observation],
     ) -> Plan:
         del goal
-        del history
 
         message = user_message.strip()
         if not message:
             return self._unsupported_plan("Request must not be empty.")
 
+        retry_rationale = self._retry_rationale(history)
+
         trig_tool_call = self._build_standalone_trig_call(message)
         if trig_tool_call is not None:
             return self._tool_plan(
                 trig_tool_call,
-                "Route the request to the trigonometric tool with inferred or explicit mode.",
+                retry_rationale
+                or "Route the request to the trigonometric tool with inferred or explicit mode.",
             )
 
         vector_plan = self._build_vector_plan(message)
@@ -55,7 +57,8 @@ class MathPlanner:
         if COMPOSED_MATH_PATTERN.search(message):
             return self._tool_plan(
                 ToolCall(tool_name=EXPRESSION_TOOL_NAME, tool_input={"expression": message}),
-                "Evaluate the composed deterministic expression with the dedicated "
+                retry_rationale
+                or "Evaluate the composed deterministic expression with the dedicated "
                 "expression tool.",
             )
 
@@ -69,7 +72,8 @@ class MathPlanner:
         if ARITHMETIC_PATTERN.fullmatch(message):
             return self._tool_plan(
                 ToolCall(tool_name=ARITHMETIC_TOOL_NAME, tool_input={"expression": message}),
-                "Evaluate the arithmetic expression with the deterministic arithmetic tool.",
+                retry_rationale
+                or "Evaluate the arithmetic expression with the deterministic arithmetic tool.",
             )
 
         return self._unsupported_plan(
@@ -167,6 +171,12 @@ class MathPlanner:
         if not all(isinstance(item, int | float) and not isinstance(item, bool) for item in parsed):
             raise ValueError("Vector values must contain numbers only.")
         return [float(item) for item in parsed]
+
+    def _retry_rationale(self, history: list[Observation]) -> str:
+        if history and history[-1].event == "retry_requested":
+            reason = str(history[-1].data.get("reason", "retryable_failure"))
+            return f"Retry the deterministic math plan after {reason}."
+        return ""
 
     def _tool_plan(self, tool_call: ToolCall, rationale: str) -> Plan:
         return Plan(

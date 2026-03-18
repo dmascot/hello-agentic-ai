@@ -8,6 +8,7 @@ from adapters.tools.expression import ExpressionTool
 from adapters.tools.registry import ToolRegistry
 from adapters.tools.trig import TrigTool
 from adapters.tools.vector import VectorTool
+from application.policies.retry import RetryPolicy
 from application.runtime import AgentRuntime
 from domain.goal import Goal
 from infra.cli import parse_args
@@ -26,6 +27,7 @@ def main() -> None:
         planner=MathPlanner(),
         reflector=MathResultReflector(),
         tools=tool_executor,
+        retry_policy=RetryPolicy(max_retries=settings.max_retries),
     )
     result = asyncio.run(
         runtime.run(
