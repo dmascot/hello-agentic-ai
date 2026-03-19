@@ -6,6 +6,7 @@ from adapters.planners.math import MathPlanner
 from adapters.reflectors.math_result import MathResultReflector
 from application.policies.retry import RetryPolicy
 from application.runtime import AgentRuntime
+from domain.agent_state import AgentState, ToolSnapshot
 from domain.goal import Goal
 from domain.tool import ToolResult
 from domain.tool_names import ARITHMETIC_TOOL_NAME, EXPRESSION_TOOL_NAME, TRIG_TOOL_NAME
@@ -13,13 +14,15 @@ from domain.tool_names import ARITHMETIC_TOOL_NAME, EXPRESSION_TOOL_NAME, TRIG_T
 
 class PlannerStub:
     async def create_plan(
-        self, goal, user_message, history
+        self, goal, user_message, history, state=None
     ):  # pragma: no cover - construction only
+        del state
         raise NotImplementedError
 
 
 class ReflectorStub:
-    async def reflect(self, goal, observations):  # pragma: no cover - construction only
+    async def reflect(self, goal, observations, state=None):  # pragma: no cover - construction only
+        del state
         raise NotImplementedError
 
 
@@ -39,10 +42,11 @@ def test_runtime_can_be_constructed_with_port_compatible_dependencies() -> None:
 
 
 class PlannerFake:
-    async def create_plan(self, goal, user_message, history):
+    async def create_plan(self, goal, user_message, history, state=None):
         del goal
         del user_message
         del history
+        del state
         from domain.plan import Plan, PlanStep, ToolCall
 
         return Plan(
@@ -60,8 +64,9 @@ class PlannerFake:
 
 
 class ReflectorFake:
-    async def reflect(self, goal, observations):
+    async def reflect(self, goal, observations, state=None):
         del goal
+        del state
         return {
             "status": "success",
             "final_message": str(observations[-1].data["value"]),
@@ -157,10 +162,11 @@ def test_runtime_executes_llm_plan_with_normalized_symbolic_trig_input() -> None
 
 def test_runtime_resolves_intermediate_references_across_tool_steps() -> None:
     class MultiStepPlanner:
-        async def create_plan(self, goal, user_message, history):
+        async def create_plan(self, goal, user_message, history, state=None):
             del goal
             del user_message
             del history
+            del state
             from domain.plan import Plan, PlanStep, ToolCall
 
             return Plan(
@@ -217,10 +223,11 @@ def test_runtime_resolves_intermediate_references_across_tool_steps() -> None:
 
 def test_runtime_rejects_invalid_intermediate_reference() -> None:
     class BadReferencePlanner:
-        async def create_plan(self, goal, user_message, history):
+        async def create_plan(self, goal, user_message, history, state=None):
             del goal
             del user_message
             del history
+            del state
             from domain.plan import Plan, PlanStep, ToolCall
 
             return Plan(
@@ -258,10 +265,11 @@ def test_runtime_rejects_invalid_intermediate_reference() -> None:
 
 def test_runtime_prefers_reflection_message_over_finish_placeholder_on_success() -> None:
     class PlannerWithPlaceholderFinish:
-        async def create_plan(self, goal, user_message, history):
+        async def create_plan(self, goal, user_message, history, state=None):
             del goal
             del user_message
             del history
+            del state
             from domain.plan import Plan, PlanStep, ToolCall
 
             return Plan(
@@ -295,10 +303,11 @@ def test_runtime_prefers_reflection_message_over_finish_placeholder_on_success()
 
 def test_runtime_prefers_reflection_error_over_finish_placeholder_on_failure() -> None:
     class PlannerWithPlaceholderFinish:
-        async def create_plan(self, goal, user_message, history):
+        async def create_plan(self, goal, user_message, history, state=None):
             del goal
             del user_message
             del history
+            del state
             from domain.plan import Plan, PlanStep, ToolCall
 
             return Plan(
@@ -315,9 +324,10 @@ def test_runtime_prefers_reflection_error_over_finish_placeholder_on_failure() -
             )
 
     class ErrorReflector:
-        async def reflect(self, goal, observations):
+        async def reflect(self, goal, observations, state=None):
             del goal
             del observations
+            del state
             return {
                 "status": "error",
                 "final_message": "Invalid trig tool input.",
@@ -353,10 +363,11 @@ def test_runtime_prefers_reflection_error_over_finish_placeholder_on_failure() -
 
 def test_runtime_requires_tool_steps_to_include_tool_call() -> None:
     class InvalidPlanner:
-        async def create_plan(self, goal, user_message, history):
+        async def create_plan(self, goal, user_message, history, state=None):
             del goal
             del user_message
             del history
+            del state
             from domain.plan import Plan, PlanStep
 
             return Plan(steps=[PlanStep(kind="tool")])
@@ -382,9 +393,10 @@ def test_runtime_retries_when_reflection_marks_failure_retryable() -> None:
     class RetryPlanner:
         calls = 0
 
-        async def create_plan(self, goal, user_message, history):
+        async def create_plan(self, goal, user_message, history, state=None):
             del goal
             del user_message
+            del state
             self.calls += 1
             from domain.plan import Plan, PlanStep, ToolCall
 
@@ -439,10 +451,11 @@ def test_runtime_retries_when_reflection_marks_failure_retryable() -> None:
 
 def test_runtime_stops_when_retry_budget_is_exhausted() -> None:
     class RetryPlanner:
-        async def create_plan(self, goal, user_message, history):
+        async def create_plan(self, goal, user_message, history, state=None):
             del goal
             del user_message
             del history
+            del state
             from domain.plan import Plan, PlanStep, ToolCall
 
             return Plan(
@@ -485,3 +498,91 @@ def test_runtime_stops_when_retry_budget_is_exhausted() -> None:
     assert result.reflection["status"] == "error"
     assert result.reflection["reason"] == "invalid_result"
     assert [ob.event for ob in result.observations].count("tool_result") == 2
+
+
+def test_runtime_returns_updated_bounded_agent_state() -> None:
+    runtime = AgentRuntime(
+        planner=PlannerFake(),
+        reflector=ReflectorFake(),
+        tools=ToolExecutorFake(),
+        state_capacity=2,
+    )
+
+    result = asyncio.run(
+        runtime.run(
+            goal=Goal(description="solve arithmetic", success_criteria="return the result"),
+            user_message="2 + 2",
+            state=AgentState(
+                recent_questions=["1 + 1", "1 + 2"],
+                recent_tool_results=[
+                    ToolSnapshot(
+                        tool_name="math.arithmetic",
+                        tool_input={"expression": "1 + 1"},
+                        value=2,
+                    ),
+                    ToolSnapshot(
+                        tool_name="math.arithmetic",
+                        tool_input={"expression": "1 + 2"},
+                        value=3,
+                    ),
+                ],
+            ),
+        )
+    )
+
+    assert result.state.recent_questions == ["1 + 2", "2 + 2"]
+    assert len(result.state.recent_tool_results) == 2
+    assert result.state.last_answer == "4"
+    assert result.state.last_tool_name == "math.arithmetic"
+
+
+def test_runtime_passes_state_to_planner_and_reflector() -> None:
+    seen_state = {}
+
+    class StateAwarePlanner:
+        async def create_plan(self, goal, user_message, history, state=None):
+            del goal
+            del user_message
+            del history
+            seen_state["planner"] = state
+            from domain.plan import Plan, PlanStep, ToolCall
+
+            return Plan(
+                steps=[
+                    PlanStep(
+                        kind="tool",
+                        tool_call=ToolCall(
+                            tool_name="math.arithmetic",
+                            tool_input={"expression": "2 + 2"},
+                        ),
+                    ),
+                    PlanStep(kind="finish"),
+                ]
+            )
+
+    class StateAwareReflector:
+        async def reflect(self, goal, observations, state=None):
+            del goal
+            del observations
+            seen_state["reflector"] = state
+            return {"status": "success", "final_message": "4"}
+
+    initial_state = AgentState(preferences={"angle_mode": "radians"})
+    runtime = AgentRuntime(
+        planner=StateAwarePlanner(),
+        reflector=StateAwareReflector(),
+        tools=ToolExecutorFake(),
+    )
+
+    result = asyncio.run(
+        runtime.run(
+            goal=Goal(description="solve arithmetic", success_criteria="return the result"),
+            user_message="2 + 2",
+            state=initial_state,
+        )
+    )
+
+    assert seen_state["planner"] is not None
+    assert seen_state["planner"].preferences["angle_mode"] == "radians"
+    assert seen_state["reflector"] is not None
+    assert result.state.last_answer == "4"

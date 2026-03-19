@@ -1,7 +1,9 @@
 import ast
+import math
 import re
 
 from adapters.tools.trig_support import parse_trig_value, split_trig_body
+from domain.agent_state import AgentState
 from domain.goal import Goal
 from domain.observation import Observation
 from domain.plan import Plan, PlanStep, ToolCall
@@ -35,6 +37,23 @@ NORMALIZE_THEN_SCALE_PATTERN = re.compile(
     r"(?P<scalar>[-+]?\d+(?:\.\d+)?)$",
     re.IGNORECASE,
 )
+FOLLOW_UP_MODE_PATTERN = re.compile(
+    r"^(?:now\s+)?do\s+it\s+in\s+(?P<mode>degrees|radians)$",
+    re.IGNORECASE,
+)
+FOLLOW_UP_VECTOR_MAGNITUDE_PATTERN = re.compile(
+    r"^(?:show\s+me\s+)?(?:the\s+)?(?:norm|magnitude)(?:\s+too)?$",
+    re.IGNORECASE,
+)
+FOLLOW_UP_VECTOR_NORMALIZE_PATTERN = re.compile(
+    r"^(?:normalize|norm(?:alize)?)\s+(?:it|that|the\s+result|the\s+vector)$",
+    re.IGNORECASE,
+)
+FOLLOW_UP_VECTOR_SCALE_PATTERN = re.compile(
+    r"^(?:scale|scalar\s+multiply|scalar_mul)\s+(?:it|that|the\s+result|the\s+vector)\s+by\s+"
+    r"(?P<scalar>[-+]?\d+(?:\.\d+)?)$",
+    re.IGNORECASE,
+)
 
 
 class MathPlanner:
@@ -46,6 +65,7 @@ class MathPlanner:
         goal: Goal,
         user_message: str,
         history: list[Observation],
+        state: AgentState | None = None,
     ) -> Plan:
         del goal
 
@@ -54,12 +74,15 @@ class MathPlanner:
             return self._unsupported_plan("Request must not be empty.")
 
         retry_rationale = self._retry_rationale(history)
+        follow_up_plan = self._build_follow_up_plan(message, state)
+        if follow_up_plan is not None:
+            return follow_up_plan
 
         composed_vector_plan = self._build_composed_vector_plan(message)
         if composed_vector_plan is not None:
             return composed_vector_plan
 
-        trig_tool_call = self._build_standalone_trig_call(message)
+        trig_tool_call = self._build_standalone_trig_call(message, state)
         if trig_tool_call is not None:
             return self._tool_plan(
                 trig_tool_call,
@@ -98,7 +121,11 @@ class MathPlanner:
             "or vector commands like `vector add [1, 2] [3, 4]`."
         )
 
-    def _build_standalone_trig_call(self, message: str) -> ToolCall | None:
+    def _build_standalone_trig_call(
+        self,
+        message: str,
+        state: AgentState | None = None,
+    ) -> ToolCall | None:
         for pattern in TRIG_CALL_PATTERNS:
             match = pattern.fullmatch(message)
             if match is None:
@@ -107,6 +134,10 @@ class MathPlanner:
             if any(symbol in body for symbol in ("+", "-", "*", "/")) and "pi" not in body.lower():
                 continue
             value_expression, mode = split_trig_body(match.group("body"))
+            if mode is None and "pi" not in value_expression.lower() and state is not None:
+                preferred_mode = state.preferences.get("angle_mode")
+                if preferred_mode in {"degrees", "radians"}:
+                    mode = preferred_mode
             value, resolved_mode = parse_trig_value(value_expression, mode)
             return ToolCall(
                 tool_name=TRIG_TOOL_NAME,
@@ -114,6 +145,87 @@ class MathPlanner:
                     "function": match.group("function").lower(),
                     "value": value,
                     "mode": resolved_mode,
+                },
+            )
+        return None
+
+    def _build_follow_up_plan(self, message: str, state: AgentState | None) -> Plan | None:
+        if state is None:
+            return None
+
+        mode_match = FOLLOW_UP_MODE_PATTERN.fullmatch(message)
+        if mode_match is not None:
+            trig_follow_up = self._build_trig_mode_follow_up(
+                requested_mode=mode_match.group("mode").lower(),
+                state=state,
+            )
+            if trig_follow_up is not None:
+                return self._tool_plan(
+                    trig_follow_up,
+                    "Reuse the prior trigonometric request from session state "
+                    "with the requested mode.",
+                )
+
+        if self._is_vector_value(state.last_value):
+            if FOLLOW_UP_VECTOR_MAGNITUDE_PATTERN.fullmatch(message):
+                return self._tool_plan(
+                    ToolCall(
+                        tool_name=VECTOR_TOOL_NAME,
+                        tool_input={"operation": "magnitude", "vectors": [state.last_value]},
+                    ),
+                    "Use the previous vector result from session state to compute its magnitude.",
+                )
+            if FOLLOW_UP_VECTOR_NORMALIZE_PATTERN.fullmatch(message):
+                return self._tool_plan(
+                    ToolCall(
+                        tool_name=VECTOR_TOOL_NAME,
+                        tool_input={"operation": "normalize", "vectors": [state.last_value]},
+                    ),
+                    "Use the previous vector result from session state to normalize it.",
+                )
+            scale_match = FOLLOW_UP_VECTOR_SCALE_PATTERN.fullmatch(message)
+            if scale_match is not None:
+                return self._tool_plan(
+                    ToolCall(
+                        tool_name=VECTOR_TOOL_NAME,
+                        tool_input={
+                            "operation": "scalar_mul",
+                            "vectors": [state.last_value],
+                            "scalar": float(scale_match.group("scalar")),
+                        },
+                    ),
+                    "Use the previous vector result from session state and scale it.",
+                )
+
+        return None
+
+    def _build_trig_mode_follow_up(
+        self,
+        *,
+        requested_mode: str,
+        state: AgentState,
+    ) -> ToolCall | None:
+        if not state.recent_questions:
+            return None
+        prior_message = state.recent_questions[-1]
+        for pattern in TRIG_CALL_PATTERNS:
+            match = pattern.fullmatch(prior_message)
+            if match is None:
+                continue
+            value_expression, explicit_mode = split_trig_body(match.group("body"))
+            value, resolved_mode = parse_trig_value(value_expression, explicit_mode)
+            if resolved_mode == requested_mode:
+                converted_value = value
+            elif resolved_mode == "radians" and requested_mode == "degrees":
+                converted_value = math.degrees(value)
+            else:
+                converted_value = math.radians(value)
+            return ToolCall(
+                tool_name=TRIG_TOOL_NAME,
+                tool_input={
+                    "function": match.group("function").lower(),
+                    "value": converted_value,
+                    "mode": requested_mode,
                 },
             )
         return None
@@ -235,6 +347,11 @@ class MathPlanner:
             reason = str(history[-1].data.get("reason", "retryable_failure"))
             return f"Retry the deterministic math plan after {reason}."
         return ""
+
+    def _is_vector_value(self, value: object) -> bool:
+        return isinstance(value, list) and all(
+            isinstance(item, int | float) and not isinstance(item, bool) for item in value
+        )
 
     def _tool_plan(self, tool_call: ToolCall, rationale: str) -> Plan:
         return Plan(

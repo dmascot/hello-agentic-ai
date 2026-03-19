@@ -19,3 +19,61 @@ uv run pytest
 uv run ruff check .
 ```
 
+## CLI Usage
+
+Single turn:
+
+```bash
+uv run python -m infra.main "2 + 2"
+```
+
+Single turn with explanation:
+
+```bash
+uv run python -m infra.main --explain "sin(pi/2) + 2"
+```
+
+Interactive session mode:
+
+```bash
+uv run python -m infra.main --session
+```
+
+Interactive session mode with explanation:
+
+```bash
+uv run python -m infra.main --session --explain
+```
+
+You can also seed the first turn:
+
+```bash
+uv run python -m infra.main --session "sin(pi/2)"
+```
+
+In session mode, short-term memory stays alive for follow-ups such as:
+
+- `now do it in degrees`
+- `show me the norm too`
+- `scale it by 2`
+
+Exit the session with `quit`, `exit`, or `Ctrl-D`.
+
+## LLM Configuration
+
+Example Ollama setup:
+
+```bash
+export MATH_TUTOR_LLM_PROVIDER=ollama
+export MATH_TUTOR_LLM_MODEL=qwen3
+export MATH_TUTOR_LLM_BASE_URL=http://127.0.0.1:11434/api/chat
+export MATH_TUTOR_LLM_TIMEOUT_SECONDS=120
+export MATH_TUTOR_LLM_DEBUG=true
+```
+
+Optional prompt selection:
+
+```bash
+export MATH_TUTOR_LLM_PROMPT_NAME=v3
+export MATH_TUTOR_LLM_EXPLAIN_PROMPT_NAME=default
+```

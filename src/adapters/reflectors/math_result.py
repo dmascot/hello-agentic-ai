@@ -1,10 +1,17 @@
+from domain.agent_state import AgentState
 from domain.goal import Goal
 from domain.observation import Observation
 
 
 class MathResultReflector:
-    async def reflect(self, goal: Goal, observations: list[Observation]) -> dict:
+    async def reflect(
+        self,
+        goal: Goal,
+        observations: list[Observation],
+        state: AgentState | None = None,
+    ) -> dict:
         del goal
+        del state
 
         if not observations:
             return {

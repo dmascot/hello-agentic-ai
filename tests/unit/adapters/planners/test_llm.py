@@ -247,6 +247,40 @@ def test_llm_planner_falls_back_on_extra_expression_tool_fields() -> None:
     assert planner.planning_metadata()["fallback"] is True
 
 
+def test_llm_planner_normalizes_caret_exponent_for_arithmetic() -> None:
+    planner = LLMPlanner(
+        router=StaticLLMRouter(
+            default_client=StubLLMClient(
+                """
+                {
+                  "steps": [
+                    {
+                      "kind": "tool",
+                      "tool_name": "math.arithmetic",
+                      "tool_input": {"expression": "7^3"}
+                    }
+                  ]
+                }
+                """
+            )
+        ),
+        fallback_planner=MathPlanner(),
+        allowlisted_tools=(ARITHMETIC_TOOL_NAME,),
+        max_steps=4,
+    )
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve", success_criteria="be correct"),
+            "what is cube of 7 to the power of 3",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_input == {"expression": "7**3"}
+
+
 def test_llm_planner_normalizes_symbolic_trig_value() -> None:
     planner = LLMPlanner(
         router=StaticLLMRouter(

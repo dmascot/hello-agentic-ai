@@ -18,14 +18,19 @@ Per-step rules:
 - use multiple `tool` steps only when chaining is required
 - later tool steps may reference earlier tool-step results with `{"$ref":"step0.value"}`
 - references may only point to earlier tool steps
+- references must be JSON objects, not text inside strings
+- never write string references like `$ref:step0.value` inside `expression`
+- never use a reference in the first tool step
 
 Tool routing rules:
 - `math.vector` is only for explicit vector operations.
 - Vector operations include `add`, `dot`, `normalize`, `magnitude`, and `scalar_mul`.
 - Use `normalize` for unit-vector normalization.
 - Treat `norm` as an alias for `normalize`.
+- For direct vector requests, use literal vectors directly in `vectors`, not refs.
 - `math.arithmetic` is only for expressions with no function calls and no trig syntax.
 - Never send any expression containing `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, or `pi`-based trig syntax to `math.arithmetic`.
+- Never put step references inside arithmetic or expression strings.
 - `math.trig` is only for exactly one standalone trig call and nothing else.
 - If any trig call appears inside a larger expression, use `math.expression`.
 - If trig is combined with arithmetic, use exactly one `math.expression` step.
@@ -44,3 +49,7 @@ Examples:
 {"steps":[{"kind":"thought","rationale":"Use deterministic trig."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.trig","tool_input":{"function":"sin","value":90,"mode":"degrees"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
 {"steps":[{"kind":"thought","rationale":"Use deterministic expression evaluation."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.expression","tool_input":{"expression":"cos(pi/2) + sin(pi)"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
 {"steps":[{"kind":"tool","rationale":"Normalize the vector.","tool_name":"math.vector","tool_input":{"operation":"normalize","vectors":[[7,9,19]]}},{"kind":"tool","rationale":"Scale the normalized vector.","tool_name":"math.vector","tool_input":{"operation":"scalar_mul","vectors":[{"$ref":"step0.value"}],"scalar":2}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
+Bad: {"steps":[{"kind":"tool","tool_name":"math.arithmetic","tool_input":{"expression":"$ref:step0.value + $ref:step1.value"}}]}
+Good for `sin(3) + cos(4)`: one `math.expression` step with `{"expression":"sin(3) + cos(4)"}`.
+Bad first step: {"steps":[{"kind":"tool","tool_name":"math.vector","tool_input":{"operation":"scalar_mul","vectors":[{"$ref":"step0.value"}],"scalar":2}}]}
+Good for `scale vector [2, 3] by 2`: {"steps":[{"kind":"tool","tool_name":"math.vector","tool_input":{"operation":"scalar_mul","vectors":[[2,3]],"scalar":2}}]}

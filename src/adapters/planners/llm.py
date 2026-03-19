@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from adapters.tools.trig_support import parse_trig_value
 from application.ports.llm_router import LLMRouter
 from application.ports.planner import Planner
+from domain.agent_state import AgentState
 from domain.goal import Goal
 from domain.observation import Observation
 from domain.plan import Plan, PlanStep, ToolCall
@@ -72,10 +73,11 @@ class LLMPlanner:
         goal: Goal,
         user_message: str,
         history: list[Observation],
+        state: AgentState | None = None,
     ) -> Plan:
         client = self._router.client_for(task="planning")
         raw_response = ""
-        fallback_plan = await self._safe_fallback_plan(goal, user_message, history)
+        fallback_plan = await self._safe_fallback_plan(goal, user_message, history, state)
         try:
             raw_response = await client.complete_json(
                 system_prompt=self._system_prompt(),
@@ -83,6 +85,7 @@ class LLMPlanner:
                     goal=goal,
                     user_message=user_message,
                     history=history,
+                    state=state,
                 ),
             )
             llm_plan = LLMPlanModel.model_validate_json(raw_response)
@@ -130,9 +133,17 @@ class LLMPlanner:
         goal: Goal,
         user_message: str,
         history: list[Observation],
+        state: AgentState | None,
     ) -> Plan:
         try:
-            return await self._fallback_planner.create_plan(goal, user_message, history)
+            if state is None:
+                return await self._fallback_planner.create_plan(goal, user_message, history)
+            return await self._fallback_planner.create_plan(
+                goal,
+                user_message,
+                history,
+                state,
+            )
         except ValueError as exc:
             return Plan(
                 steps=[
@@ -166,6 +177,7 @@ class LLMPlanner:
         goal: Goal,
         user_message: str,
         history: list[Observation],
+        state: AgentState | None,
     ) -> str:
         recent_history = history[-4:]
         history_lines = [
@@ -183,8 +195,30 @@ class LLMPlanner:
                 },
                 "user_message": user_message,
                 "history": history_lines,
+                "state": self._state_summary(state),
             }
         )
+
+    def _state_summary(self, state: AgentState | None) -> dict[str, Any] | None:
+        if state is None:
+            return None
+        recent_tool_results = [
+            {
+                "tool_name": snapshot.tool_name,
+                "tool_input": snapshot.tool_input,
+                "value": snapshot.value,
+            }
+            for snapshot in state.recent_tool_results[-2:]
+        ]
+        return {
+            "recent_questions": state.recent_questions[-3:],
+            "last_answer": state.last_answer,
+            "last_tool_name": state.last_tool_name,
+            "last_tool_input": state.last_tool_input,
+            "last_value": state.last_value,
+            "preferences": state.preferences,
+            "recent_tool_results": recent_tool_results,
+        }
 
     def _to_domain_plan(self, llm_plan: LLMPlanModel) -> Plan:
         if len(llm_plan.steps) > self._max_steps:
@@ -283,6 +317,8 @@ class LLMPlanner:
         )
 
     def _normalize_tool_call(self, tool_call: ToolCall) -> ToolCall:
+        if tool_call.tool_name in {ARITHMETIC_TOOL_NAME, EXPRESSION_TOOL_NAME}:
+            return self._normalize_expression_like_tool_call(tool_call)
         if tool_call.tool_name != TRIG_TOOL_NAME:
             if tool_call.tool_name != VECTOR_TOOL_NAME:
                 return tool_call
@@ -295,6 +331,13 @@ class LLMPlanner:
             resolved_value, resolved_mode = parse_trig_value(value, mode)
             tool_input["value"] = resolved_value
             tool_input["mode"] = resolved_mode
+        return ToolCall(tool_name=tool_call.tool_name, tool_input=tool_input)
+
+    def _normalize_expression_like_tool_call(self, tool_call: ToolCall) -> ToolCall:
+        tool_input = dict(tool_call.tool_input)
+        expression = tool_input.get("expression")
+        if isinstance(expression, str):
+            tool_input["expression"] = expression.replace("^", "**")
         return ToolCall(tool_name=tool_call.tool_name, tool_input=tool_input)
 
     def _normalize_vector_tool_call(self, tool_call: ToolCall) -> ToolCall:

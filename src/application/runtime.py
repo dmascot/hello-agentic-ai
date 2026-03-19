@@ -5,6 +5,7 @@ from application.ports.planner import Planner
 from application.ports.reflector import Reflector
 from application.ports.runtime import AgentResult
 from application.ports.tool_executor import ToolExecutor
+from domain.agent_state import AgentState, ToolSnapshot
 from domain.goal import Goal
 from domain.observation import Observation
 
@@ -17,21 +18,35 @@ class AgentRuntime:
         reflector: Reflector,
         tools: ToolExecutor,
         retry_policy: RetryPolicy | None = None,
+        state_capacity: int = 4,
     ) -> None:
         self._planner = planner
         self._reflector = reflector
         self._tools = tools
         self._retry_policy = retry_policy or RetryPolicy()
+        self._state_capacity = state_capacity
 
-    async def run(self, *, goal: Goal, user_message: str) -> AgentResult:
+    async def run(
+        self,
+        *,
+        goal: Goal,
+        user_message: str,
+        state: AgentState | None = None,
+    ) -> AgentResult:
         observations: list[Observation] = []
         attempt = 1
+        working_state = self._append_question(state or AgentState(), user_message)
 
         while True:
             observations.append(Observation(event="attempt_started", data={"attempt": attempt}))
             attempt_observations: list[Observation] = []
             tool_results_in_attempt: list[Observation] = []
-            plan = await self._planner.create_plan(goal, user_message, observations)
+            plan = await self._planner.create_plan(
+                goal,
+                user_message,
+                observations,
+                working_state,
+            )
             planning_metadata = getattr(self._planner, "planning_metadata", None)
             if callable(planning_metadata):
                 metadata = dict(planning_metadata())
@@ -107,6 +122,13 @@ class AgentRuntime:
                     observations.append(tool_observation)
                     attempt_observations.append(tool_observation)
                     tool_results_in_attempt.append(tool_observation)
+                    if result.ok:
+                        working_state = self._record_tool_result(
+                            working_state,
+                            tool_name=step.tool_call.tool_name,
+                            tool_input=resolved_tool_input,
+                            value=result.data.get("value"),
+                        )
                     if not result.ok:
                         break
                     continue
@@ -132,15 +154,21 @@ class AgentRuntime:
                     final_message=finish_message,
                     observations=observations,
                     reflection=reflection,
+                    state=self._finalize_state(working_state, finish_message),
                 )
 
-            reflection = await self._reflector.reflect(goal, attempt_observations or observations)
+            reflection = await self._reflector.reflect(
+                goal,
+                attempt_observations or observations,
+                working_state,
+            )
             final_message = str(reflection["final_message"])
             if reflection.get("status") == "success":
                 return AgentResult(
                     final_message=final_message,
                     observations=observations,
                     reflection=reflection,
+                    state=self._finalize_state(working_state, final_message),
                 )
 
             if not self._retry_policy.allows_retry(
@@ -151,6 +179,7 @@ class AgentRuntime:
                     final_message=final_message,
                     observations=observations,
                     reflection=reflection,
+                    state=self._finalize_state(working_state, final_message),
                 )
 
             observations.append(
@@ -199,3 +228,54 @@ class AgentRuntime:
         if index >= len(tool_results_in_attempt):
             raise ValueError(f"Intermediate reference `{reference}` is not available yet.")
         return tool_results_in_attempt[index].data.get("value")
+
+    def _append_question(self, state: AgentState, user_message: str) -> AgentState:
+        return AgentState(
+            recent_questions=(state.recent_questions + [user_message])[-self._state_capacity :],
+            recent_tool_results=list(state.recent_tool_results),
+            last_answer=state.last_answer,
+            last_tool_name=state.last_tool_name,
+            last_tool_input=state.last_tool_input,
+            last_value=state.last_value,
+            preferences=dict(state.preferences),
+        )
+
+    def _record_tool_result(
+        self,
+        state: AgentState,
+        *,
+        tool_name: str,
+        tool_input: dict,
+        value: object,
+    ) -> AgentState:
+        preferences = dict(state.preferences)
+        if tool_name == "math.trig" and tool_input.get("mode") in {"degrees", "radians"}:
+            preferences["angle_mode"] = str(tool_input["mode"])
+        snapshots = list(state.recent_tool_results)
+        snapshots.append(
+            ToolSnapshot(
+                tool_name=tool_name,
+                tool_input=tool_input,
+                value=value,
+            )
+        )
+        return AgentState(
+            recent_questions=list(state.recent_questions),
+            recent_tool_results=snapshots[-self._state_capacity :],
+            last_answer=state.last_answer,
+            last_tool_name=tool_name,
+            last_tool_input=tool_input,
+            last_value=value,
+            preferences=preferences,
+        )
+
+    def _finalize_state(self, state: AgentState, final_message: str) -> AgentState:
+        return AgentState(
+            recent_questions=list(state.recent_questions),
+            recent_tool_results=list(state.recent_tool_results),
+            last_answer=final_message,
+            last_tool_name=state.last_tool_name,
+            last_tool_input=state.last_tool_input,
+            last_value=state.last_value,
+            preferences=dict(state.preferences),
+        )

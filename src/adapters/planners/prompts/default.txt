@@ -14,6 +14,9 @@ Rules:
 6. Use multiple `tool` steps only when the request truly requires chained execution.
 7. Later tool steps may reference earlier tool-step results with `{"$ref":"step0.value"}`.
 8. References may only point to earlier tool steps, never future ones.
+9. References must be JSON objects, not text inside strings.
+10. Never write string references such as `$ref:step0.value` inside `expression`.
+11. Never use a reference in the first tool step.
 
 Tool usage rules:
 - `math.arithmetic` is for plain arithmetic expressions only.
@@ -28,14 +31,22 @@ Tool usage rules:
 - If the user message combines trig with arithmetic, always use exactly one `math.expression` tool step.
 - Do not decompose composed expressions into multiple tool steps.
 - Do not send trig syntax to `math.arithmetic`.
+- Do not put step references inside arithmetic or expression strings.
 - Use `math.trig` only for one standalone trig call.
 - `math.vector` is for explicit vector operations only.
 - Vector operations include `add`, `dot`, `normalize`, `magnitude`, and `scalar_mul`.
 - Use `normalize` for unit-vector normalization.
 - Treat `norm` as an alias for `normalize`.
+- For direct vector requests, put literal vectors directly in `vectors`; do not invent refs.
 
 Multi-step example:
 {"steps": [{"kind": "tool", "rationale": "Normalize the vector.", "tool_name": "math.vector", "tool_input": {"operation": "normalize", "vectors": [[7, 9, 19]]}}, {"kind": "tool", "rationale": "Scale the normalized vector.", "tool_name": "math.vector", "tool_input": {"operation": "scalar_mul", "vectors": [{"$ref": "step0.value"}], "scalar": 2}}, {"kind": "finish", "rationale": "Return the computed result.", "final_message": "done"}]}
+
+Bad reference example:
+Do not write `{"expression": "$ref:step0.value + $ref:step1.value"}`.
+For composed trig plus arithmetic, use one `math.expression` step instead.
+Do not write a first step like `{"tool_name":"math.vector","tool_input":{"operation":"scalar_mul","vectors":[{"$ref":"step0.value"}],"scalar":2}}`.
+For `scale vector [2, 3] by 2`, use `{"operation":"scalar_mul","vectors":[[2, 3]],"scalar":2}`.
 
 Canonical example:
 {"steps": [{"kind": "thought", "rationale": "Use deterministic arithmetic."}, {"kind": "tool", "rationale": "Compute safely.", "tool_name": "math.arithmetic", "tool_input": {"expression": "2 + 2"}}, {"kind": "finish", "rationale": "Return the computed result.", "final_message": "done"}]}

@@ -1,4 +1,5 @@
 from application.ports.runtime import AgentResult
+from domain.agent_state import AgentState
 from domain.observation import Observation
 from infra.cli import CliArgs
 from infra.main import main
@@ -9,8 +10,8 @@ def test_main_is_importable() -> None:
 
 
 class StubRuntime:
-    async def run(self, *, goal, user_message: str) -> AgentResult:
-        del goal, user_message
+    async def run(self, *, goal, user_message: str, state: AgentState | None = None) -> AgentResult:
+        del goal, user_message, state
         return AgentResult(
             final_message="4",
             reflection={"status": "success", "final_message": "4", "value": 4},
@@ -29,6 +30,7 @@ class StubRuntime:
                     },
                 ),
             ],
+            state=AgentState(last_answer="4"),
         )
 
 
@@ -45,12 +47,18 @@ def test_main_prints_answer_and_explanation(monkeypatch, capsys) -> None:
     monkeypatch.setattr("infra.main.Settings", lambda: type(
         "StubSettings",
         (),
-        {"log_level": "INFO", "max_retries": 1, "llm_provider": "ollama", "llm_debug": False},
+        {
+            "log_level": "INFO",
+            "max_retries": 1,
+            "session_memory_size": 4,
+            "llm_provider": "ollama",
+            "llm_debug": False,
+        },
     )())
     monkeypatch.setattr("infra.main.configure_logging", lambda log_level: None)
     monkeypatch.setattr(
         "infra.main.parse_args",
-        lambda: CliArgs(user_message="2 + 2", explain=True),
+        lambda: CliArgs(user_message="2 + 2", explain=True, session=False),
     )
     monkeypatch.setattr("infra.main.ToolRegistry", lambda tools: object())
     monkeypatch.setattr("infra.main.LocalToolExecutor", lambda registry: object())
@@ -70,3 +78,65 @@ def test_main_prints_answer_and_explanation(monkeypatch, capsys) -> None:
     assert captured.out == "4\n\n2 plus 2 equals 4.\n"
     assert "[planner=llm fallback=no]" in captured.err
     assert "[explainer=llm fallback=no]" in captured.err
+
+
+def test_main_session_mode_reuses_state(monkeypatch, capsys) -> None:
+    seen_states: list[AgentState | None] = []
+
+    class SessionRuntime:
+        async def run(
+            self,
+            *,
+            goal,
+            user_message: str,
+            state: AgentState | None = None,
+        ) -> AgentResult:
+            del goal
+            seen_states.append(state)
+            next_state = AgentState(last_answer=user_message)
+            return AgentResult(
+                final_message=f"answer:{user_message}",
+                reflection={"status": "success", "final_message": f"answer:{user_message}"},
+                observations=[],
+                state=next_state,
+            )
+
+    monkeypatch.setattr("infra.main.Settings", lambda: type(
+        "StubSettings",
+        (),
+        {
+            "log_level": "INFO",
+            "max_retries": 1,
+            "session_memory_size": 4,
+            "llm_provider": "none",
+            "llm_debug": False,
+        },
+    )())
+    monkeypatch.setattr("infra.main.configure_logging", lambda log_level: None)
+    monkeypatch.setattr(
+        "infra.main.parse_args",
+        lambda: CliArgs(user_message="first", explain=False, session=True),
+    )
+    monkeypatch.setattr("infra.main.ToolRegistry", lambda tools: object())
+    monkeypatch.setattr("infra.main.LocalToolExecutor", lambda registry: object())
+    monkeypatch.setattr("infra.main.ArithmeticTool", lambda: object())
+    monkeypatch.setattr("infra.main.ExpressionTool", lambda: object())
+    monkeypatch.setattr("infra.main.TrigTool", lambda: object())
+    monkeypatch.setattr("infra.main.VectorTool", lambda: object())
+    monkeypatch.setattr("infra.main.build_planner", lambda settings: object())
+    monkeypatch.setattr("infra.main.build_explainer", lambda settings: None)
+    monkeypatch.setattr("infra.main.MathResultReflector", lambda: object())
+    monkeypatch.setattr("infra.main.RetryPolicy", lambda max_retries: object())
+    monkeypatch.setattr("infra.main.AgentRuntime", lambda **kwargs: SessionRuntime())
+
+    inputs = iter(["second", "quit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+
+    main()
+
+    captured = capsys.readouterr()
+    assert "answer:first" in captured.out
+    assert "answer:second" in captured.out
+    assert seen_states[0] is None
+    assert seen_states[1] is not None
+    assert seen_states[1].last_answer == "first"

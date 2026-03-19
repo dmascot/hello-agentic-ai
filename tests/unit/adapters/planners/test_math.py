@@ -1,6 +1,7 @@
 import asyncio
 
 from adapters.planners.math import MathPlanner
+from domain.agent_state import AgentState
 from domain.goal import Goal
 from domain.tool_names import (
     ARITHMETIC_TOOL_NAME,
@@ -241,3 +242,65 @@ def test_math_planner_rejects_unsupported_requests_predictably() -> None:
     assert plan.steps[0].kind == "finish"
     assert plan.steps[0].final_message is not None
     assert "Unsupported request." in plan.steps[0].final_message
+
+
+def test_math_planner_uses_session_preference_for_numeric_trig_follow_up() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "sin(90)",
+            [],
+            AgentState(preferences={"angle_mode": "radians"}),
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == TRIG_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {
+        "function": "sin",
+        "value": 90.0,
+        "mode": "radians",
+    }
+
+
+def test_math_planner_reuses_previous_trig_request_with_new_mode() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "now do it in degrees",
+            [],
+            AgentState(recent_questions=["sin(pi/2)"]),
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == TRIG_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {
+        "function": "sin",
+        "value": 90.0,
+        "mode": "degrees",
+    }
+
+
+def test_math_planner_uses_previous_vector_result_for_follow_up_norm() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "show me the norm too",
+            [],
+            AgentState(last_value=[7.0, 9.0]),
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == VECTOR_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {
+        "operation": "magnitude",
+        "vectors": [[7.0, 9.0]],
+    }

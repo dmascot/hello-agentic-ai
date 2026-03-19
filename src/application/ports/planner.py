@@ -1,5 +1,6 @@
 from typing import Protocol
 
+from domain.agent_state import AgentState
 from domain.goal import Goal
 from domain.observation import Observation
 from domain.plan import Plan
@@ -12,4 +13,5 @@ class Planner(Protocol):
         goal: Goal,
         user_message: str,
         history: list[Observation],
+        state: AgentState | None = None,
     ) -> Plan: ...

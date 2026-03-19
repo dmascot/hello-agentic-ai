@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO")
     max_steps: int = Field(default=8, ge=1)
     max_retries: int = Field(default=1, ge=0)
+    session_memory_size: int = Field(default=4, ge=1)
     tool_timeout_seconds: float = Field(default=5.0, gt=0.0)
     llm_provider: str = Field(default="none")
     llm_model: str = Field(default="gpt-5-mini")
