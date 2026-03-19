@@ -83,6 +83,12 @@ def _print_explainer_metadata(settings: Settings, explainer) -> None:
                 f"[llm-debug] explain_raw_response={_format_llm_debug_value(raw_response)}",
                 file=sys.stderr,
             )
+        retrieved_documents = metadata.get("retrieved_documents")
+        if retrieved_documents:
+            print(
+                f"[llm-debug] retrieved_documents={_format_llm_debug_value(retrieved_documents)}",
+                file=sys.stderr,
+            )
 
 
 def _run_turn(
@@ -116,6 +122,10 @@ def _run_turn(
     if explanation:
         print()
         print(explanation)
+        citations = explainer.explanation_metadata().get("citations") if explainer else None
+        if citations:
+            print()
+            print("Sources: " + ", ".join(str(citation) for citation in citations))
     return result
 
 

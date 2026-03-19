@@ -95,3 +95,19 @@ export MATH_TUTOR_MEMORY_RETRIEVAL_LIMIT=3
 ```
 
 This persists selected preferences and solved examples across runs. It complements `--session`; it does not replace it.
+
+## Retrieval Configuration
+
+Enable local retrieval for grounded explanations:
+
+```bash
+export MATH_TUTOR_RETRIEVAL_BACKEND=local
+export MATH_TUTOR_RETRIEVAL_CORPUS_PATH=docs/retrieval
+export MATH_TUTOR_RETRIEVAL_TOP_K=3
+```
+
+When retrieval is enabled and `--explain` is used, the explainer can cite retrieved documents and the CLI prints:
+
+```text
+Sources: doc_id
+```

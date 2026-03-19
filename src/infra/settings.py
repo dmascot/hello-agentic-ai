@@ -3,7 +3,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="MATH_TUTOR_", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="MATH_TUTOR_",
+        extra="ignore",
+        env_ignore_empty=True,
+    )
 
     env: str = Field(default="development")
     log_level: str = Field(default="INFO")
@@ -14,6 +18,9 @@ class Settings(BaseSettings):
     memory_database_path: str = Field(default=".state/math_tutor_memory.sqlite3")
     memory_namespace: str = Field(default="default", min_length=1)
     memory_retrieval_limit: int = Field(default=3, ge=1)
+    retrieval_backend: str = Field(default="none")
+    retrieval_corpus_path: str = Field(default="docs/retrieval")
+    retrieval_top_k: int = Field(default=3, ge=1)
     tool_timeout_seconds: float = Field(default=5.0, gt=0.0)
     llm_provider: str = Field(default="none")
     llm_model: str = Field(default="gpt-5-mini")
