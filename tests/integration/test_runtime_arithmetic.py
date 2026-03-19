@@ -38,7 +38,7 @@ def test_runtime_solves_arithmetic_end_to_end() -> None:
 
     assert result.final_message == "8"
     assert result.reflection["status"] == "success"
-    assert result.observations[1].data["value"] == 8
+    assert result.observations[2].data["value"] == 8
 
 
 def test_runtime_solves_trig_end_to_end() -> None:
@@ -159,7 +159,7 @@ def test_runtime_solves_vector_end_to_end() -> None:
 
     assert result.final_message == "[4, 6]"
     assert result.reflection["status"] == "success"
-    assert result.observations[1].data["value"] == [4.0, 6.0]
+    assert result.observations[2].data["value"] == [4.0, 6.0]
 
 
 def test_runtime_returns_validation_error_for_bad_vector_shape() -> None:

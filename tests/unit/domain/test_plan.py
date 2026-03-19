@@ -38,3 +38,11 @@ def test_plan_step_supports_tool_and_finish_shapes() -> None:
     assert tool_step.final_message is None
     assert finish_step.tool_call is None
     assert finish_step.final_message == "4"
+
+
+def test_plan_step_supports_thought_shape() -> None:
+    thought_step = PlanStep(kind="thought", rationale="Consider arithmetic first.")
+
+    assert thought_step.kind == "thought"
+    assert thought_step.tool_call is None
+    assert thought_step.final_message is None

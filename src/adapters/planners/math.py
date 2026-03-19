@@ -22,12 +22,19 @@ TRIG_CALL_PATTERNS = (
     re.compile(r"^(?P<function>sin|cos|tan|sec|csc|cot)\s+(?P<body>.+)$", re.IGNORECASE),
 )
 VECTOR_OPERATION_PATTERN = re.compile(
-    r"^vector\s+(?P<operation>add|dot|norm|scalar_mul|scale)\b(?P<body>.*)$",
+    r"^vector\s+(?P<operation>add|dot|norm|normalize|magnitude|scalar_mul|scale)\b(?P<body>.*)$",
+    re.IGNORECASE,
+)
+NORMALIZE_VECTOR_PATTERN = re.compile(
+    r"^(?P<operation>normalize|norm)\s+vector\b(?P<body>.*)$",
     re.IGNORECASE,
 )
 
 
 class MathPlanner:
+    def planning_metadata(self) -> dict[str, object]:
+        return {"planner": "deterministic", "fallback": False}
+
     async def create_plan(
         self,
         goal: Goal,
@@ -104,11 +111,16 @@ class MathPlanner:
     def _build_vector_plan(self, message: str) -> Plan | None:
         match = VECTOR_OPERATION_PATTERN.fullmatch(message)
         if match is None:
+            match = NORMALIZE_VECTOR_PATTERN.fullmatch(message)
+        if match is None:
             return None
 
         operation = match.group("operation").lower()
         body = match.group("body").strip()
-        normalized_operation = "scalar_mul" if operation == "scale" else operation
+        normalized_operation = {
+            "scale": "scalar_mul",
+            "norm": "normalize",
+        }.get(operation, operation)
 
         try:
             tool_input = self._parse_vector_input(normalized_operation, body)
@@ -134,18 +146,18 @@ class MathPlanner:
                 )
             return {
                 "operation": operation,
-                "vector_a": vectors[0],
-                "vector_b": vectors[1],
+                "vectors": vectors,
             }
 
-        if operation == "norm":
+        if operation in {"normalize", "magnitude"}:
             if len(vectors) != 1:
                 raise ValueError(
-                    "Vector norm requires exactly one vector, for example `vector norm [3, 4]`."
+                    f"Vector {operation} requires exactly one vector, "
+                    f"for example `vector {operation} [3, 4]`."
                 )
             return {
                 "operation": operation,
-                "vector_a": vectors[0],
+                "vectors": vectors,
             }
 
         scalar_match = re.search(r"[-+]?\d+(?:\.\d+)?", body)
@@ -157,7 +169,7 @@ class MathPlanner:
         return {
             "operation": operation,
             "scalar": float(scalar_match.group(0)),
-            "vector_a": vectors[0],
+            "vectors": vectors,
         }
 
     def _parse_vector(self, value: str) -> list[float]:

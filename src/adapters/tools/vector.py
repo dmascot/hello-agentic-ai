@@ -10,51 +10,64 @@ from domain.tool_names import VECTOR_TOOL_NAME
 class VectorToolInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    operation: Literal["add", "dot", "norm", "scalar_mul"]
-    vector_a: list[float] = Field(min_length=1)
-    vector_b: list[float] | None = None
+    operation: Literal["add", "dot", "normalize", "magnitude", "scalar_mul"]
+    vectors: list[list[float]] = Field(min_length=1)
     scalar: float | None = None
 
     @model_validator(mode="after")
     def validate_shape(self) -> "VectorToolInput":
-        if self.operation in {"add", "dot"}:
-            if self.vector_b is None:
-                raise ValueError("Vector operations add and dot require two vectors.")
-            if len(self.vector_a) != len(self.vector_b):
-                raise ValueError("Vector dimensions must match.")
+        if self.operation == "add":
+            if len(self.vectors) < 2:
+                raise ValueError("Vector addition requires at least two vectors.")
             if self.scalar is not None:
-                raise ValueError("Scalar is not allowed for add or dot.")
+                raise ValueError("Scalar is not allowed for vector addition.")
+            self._ensure_matching_dimensions()
 
-        if self.operation == "norm":
-            if self.vector_b is not None or self.scalar is not None:
-                raise ValueError("Vector norm requires exactly one vector.")
+        if self.operation == "dot":
+            if len(self.vectors) != 2:
+                raise ValueError("Vector dot product requires exactly two vectors.")
+            if self.scalar is not None:
+                raise ValueError("Scalar is not allowed for vector dot product.")
+            self._ensure_matching_dimensions()
+
+        if self.operation in {"normalize", "magnitude"}:
+            if len(self.vectors) != 1 or self.scalar is not None:
+                if self.operation == "normalize":
+                    raise ValueError("Vector normalization requires exactly one vector.")
+                raise ValueError("Vector magnitude requires exactly one vector.")
 
         if self.operation == "scalar_mul":
             if self.scalar is None:
                 raise ValueError("Scalar multiplication requires a scalar.")
-            if self.vector_b is not None:
+            if len(self.vectors) != 1:
                 raise ValueError("Scalar multiplication accepts only one vector.")
 
         return self
+
+    def _ensure_matching_dimensions(self) -> None:
+        expected_length = len(self.vectors[0])
+        if any(len(vector) != expected_length for vector in self.vectors[1:]):
+            raise ValueError("Vector dimensions must match.")
 
 
 class VectorToolOutput(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    operation: Literal["add", "dot", "norm", "scalar_mul"]
+    operation: Literal["add", "dot", "normalize", "magnitude", "scalar_mul"]
     value: list[float] | float
     value_kind: Literal["vector", "scalar"]
 
 
 class VectorTool:
     name = VECTOR_TOOL_NAME
-    description = "Perform vector addition, dot product, norm, and scalar multiplication."
+    description = (
+        "Perform vector addition, dot product, normalization, magnitude, and scalar multiplication."
+    )
     contract = ToolContract(
-        required=("operation", "vector_a"),
+        required=("operation", "vectors"),
         properties={
             "operation": "str",
-            "vector_a": "list",
-            "vector_b": "list",
+            "vectors": "list",
             "scalar": "float",
         },
         allow_extra=False,
@@ -69,24 +82,30 @@ class VectorTool:
             return self._validation_error(message, errors=exc.errors())
 
         if payload.operation == "add":
-            assert payload.vector_b is not None
             value: list[float] | float = [
-                left + right for left, right in zip(payload.vector_a, payload.vector_b, strict=True)
+                sum(components)
+                for components in zip(*payload.vectors, strict=True)
             ]
             kind: Literal["vector", "scalar"] = "vector"
         elif payload.operation == "dot":
-            assert payload.vector_b is not None
+            left_vector, right_vector = payload.vectors
             value = sum(
                 left * right
-                for left, right in zip(payload.vector_a, payload.vector_b, strict=True)
+                for left, right in zip(left_vector, right_vector, strict=True)
             )
             kind = "scalar"
-        elif payload.operation == "norm":
-            value = math.sqrt(sum(component * component for component in payload.vector_a))
+        elif payload.operation == "magnitude":
+            value = math.sqrt(sum(component * component for component in payload.vectors[0]))
             kind = "scalar"
+        elif payload.operation == "normalize":
+            magnitude = math.sqrt(sum(component * component for component in payload.vectors[0]))
+            if math.isclose(magnitude, 0.0, rel_tol=0.0, abs_tol=1e-12):
+                return self._validation_error("Cannot normalize the zero vector.")
+            value = [component / magnitude for component in payload.vectors[0]]
+            kind = "vector"
         else:
             assert payload.scalar is not None
-            value = [payload.scalar * component for component in payload.vector_a]
+            value = [payload.scalar * component for component in payload.vectors[0]]
             kind = "vector"
 
         output = VectorToolOutput(

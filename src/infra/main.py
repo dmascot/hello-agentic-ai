@@ -1,6 +1,7 @@
 import asyncio
+import json
+import sys
 
-from adapters.planners.math import MathPlanner
 from adapters.reflectors.math_result import MathResultReflector
 from adapters.tools.arithmetic import ArithmeticTool
 from adapters.tools.executor import LocalToolExecutor
@@ -13,7 +14,17 @@ from application.runtime import AgentRuntime
 from domain.goal import Goal
 from infra.cli import parse_args
 from infra.logging import configure_logging
+from infra.planner_factory import build_planner
 from infra.settings import Settings
+
+
+def _format_llm_debug_value(value: object) -> str:
+    try:
+        if isinstance(value, str):
+            return json.dumps(json.loads(value), indent=2)
+        return json.dumps(value, indent=2)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return str(value)
 
 
 def main() -> None:
@@ -22,9 +33,10 @@ def main() -> None:
     args = parse_args()
     tool_registry = ToolRegistry([ArithmeticTool(), ExpressionTool(), TrigTool(), VectorTool()])
     tool_executor = LocalToolExecutor(tool_registry)
+    planner = build_planner(settings)
 
     runtime = AgentRuntime(
-        planner=MathPlanner(),
+        planner=planner,
         reflector=MathResultReflector(),
         tools=tool_executor,
         retry_policy=RetryPolicy(max_retries=settings.max_retries),
@@ -38,6 +50,38 @@ def main() -> None:
             user_message=args.user_message,
         )
     )
+    if settings.llm_provider != "none":
+        planner_events = [
+            observation
+            for observation in result.observations
+            if observation.event == "planner_decision"
+        ]
+        if planner_events:
+            latest = planner_events[-1].data
+            planner_name = str(latest.get("planner", "unknown"))
+            fallback = bool(latest.get("fallback", False))
+            message = f"[planner={planner_name} fallback={'yes' if fallback else 'no'}]"
+            reason = latest.get("fallback_reason")
+            if reason:
+                message = f"{message} reason={reason}"
+            print(message, file=sys.stderr)
+            if settings.llm_debug:
+                validated_plan = latest.get("validated_plan")
+                if validated_plan:
+                    print(
+                        f"[llm-debug] validated_plan={_format_llm_debug_value(validated_plan)}",
+                        file=sys.stderr,
+                    )
+                raw_response = latest.get("raw_response")
+                if raw_response:
+                    print(
+                        f"[llm-debug] raw_response={_format_llm_debug_value(raw_response)}",
+                        file=sys.stderr,
+                    )
+            if settings.llm_debug and fallback:
+                error = latest.get("fallback_error")
+                if error:
+                    print(f"[llm-debug] error={error}", file=sys.stderr)
     print(result.final_message)
 
 

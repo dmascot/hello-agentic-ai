@@ -1,4 +1,5 @@
 import math
+import re
 from typing import Literal
 
 ANGLE_BINARY_OPERATORS = {
@@ -49,6 +50,7 @@ def parse_trig_value(value_expression: str, mode: str | None) -> tuple[float, Mo
     normalized_expression = value_expression.strip().lower()
     if not normalized_expression:
         raise ValueError("Trig value must not be empty.")
+    normalized_expression = _normalize_implicit_pi_multiplication(normalized_expression)
 
     value = _evaluate_angle_expression(normalized_expression)
     if mode is None:
@@ -70,6 +72,11 @@ def split_trig_body(body: str) -> tuple[str, str | None]:
         if lowered.endswith(suffix):
             return normalized_body[: -len(suffix)].strip(), suffix.strip()
     return normalized_body, None
+
+
+def _normalize_implicit_pi_multiplication(expression: str) -> str:
+    # Accept common shorthand like `2pi` by normalizing it to `2*pi`.
+    return re.sub(r"(?<=\d)\s*pi\b", "*pi", expression)
 
 
 def _evaluate_angle_expression(expression: str) -> float:

@@ -4,24 +4,48 @@ from pydantic import ValidationError
 from infra.settings import Settings
 
 
-def test_settings_defaults() -> None:
+def test_settings_defaults(monkeypatch) -> None:
+    monkeypatch.delenv("MATH_TUTOR_ENV", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_MAX_STEPS", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_MAX_RETRIES", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_TOOL_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_LLM_MODEL", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_LLM_API_KEY", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_LLM_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_LLM_PROMPT_NAME", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_LLM_DEBUG", raising=False)
+
     settings = Settings()
 
     assert settings.env == "development"
     assert settings.max_steps == 8
     assert settings.max_retries == 1
+    assert settings.llm_provider == "none"
+    assert settings.llm_model == "gpt-5-mini"
+    assert settings.llm_prompt_name == "default"
+    assert settings.llm_debug is False
 
 
 def test_settings_reads_environment_overrides(monkeypatch) -> None:
     monkeypatch.setenv("MATH_TUTOR_ENV", "test")
     monkeypatch.setenv("MATH_TUTOR_MAX_STEPS", "12")
     monkeypatch.setenv("MATH_TUTOR_TOOL_TIMEOUT_SECONDS", "2.5")
+    monkeypatch.setenv("MATH_TUTOR_LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("MATH_TUTOR_LLM_MODEL", "llama3.2")
+    monkeypatch.setenv("MATH_TUTOR_LLM_PROMPT_NAME", "strict_local")
+    monkeypatch.setenv("MATH_TUTOR_LLM_DEBUG", "true")
 
     settings = Settings()
 
     assert settings.env == "test"
     assert settings.max_steps == 12
     assert settings.tool_timeout_seconds == 2.5
+    assert settings.llm_provider == "ollama"
+    assert settings.llm_model == "llama3.2"
+    assert settings.llm_prompt_name == "strict_local"
+    assert settings.llm_debug is True
 
 
 def test_settings_rejects_invalid_values(monkeypatch) -> None:

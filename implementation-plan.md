@@ -470,6 +470,8 @@ Scope:
 - introduce structured ReAct loop: `thought -> action -> observation -> finish`
 - validate plan before execution
 - deterministic fallback planner always available
+- add semantic sanitization after JSON validation
+- expose planner debug output for development
 
 Ports:
 - `LLMClient`
@@ -480,6 +482,8 @@ Key behaviors:
 - LLM reasons in a ReAct-style loop, but outputs structured actions instead of free-form text
 - runtime still executes deterministic tools
 - fallback when JSON invalid, tool unknown, or schema broken
+- semantically incoherent but schema-valid plans also fall back
+- safe symbolic trig inputs from the LLM can be normalized into deterministic tool schemas
 
 Production concerns:
 - schema validation
@@ -495,6 +499,8 @@ Deliverables:
 - fallback on malformed output
 - logging around planner decisions
 - documented ReAct action schema
+- planner debug visibility for raw responses and validated plans
+- prompt templates loaded by name from text files
 
 Explicit choices:
 - define `LLMClient` as the only provider-facing port
@@ -509,6 +515,7 @@ Acceptance criteria:
 - only allowlisted actions are executable
 - structured ReAct steps are validated before execution
 - provider choice can be changed without planner code changes
+- semantically invalid but schema-valid plans are rejected before execution
 
 Delivery checklist:
 - define `LLMClient` and `LLMRouter` ports
@@ -522,8 +529,64 @@ Definition of done:
 - invalid LLM output cannot execute unchecked actions
 - planner fallback behavior is tested and observable
 - provider routing is configuration-driven rather than hardcoded
+- planner prompt can be swapped by configured prompt name without code changes
 
-## Phase 6: LLM as Explainer
+## Phase 6: Multi-Step Tool Composition
+
+Objective:
+Support validated chained tool workflows when one user request cannot be solved by a single deterministic tool call.
+
+Scope:
+- introduce a safe model for multi-step tool plans
+- support intermediate result passing between steps
+- start with deterministic-first composition for math and vector workflows
+- keep LLM-generated multi-step plans bounded and schema-validated
+- preserve observability for every step and intermediate value
+
+Key behaviors:
+- a request may require more than one tool step to complete correctly
+- later steps can reference prior validated observations or intermediate results
+- multi-step plans remain bounded, typed, and allowlisted
+- invalid intermediate references fail safely rather than executing unchecked logic
+
+Production concerns:
+- step-to-step state representation
+- safe intermediate-value substitution
+- bounded plan length
+- deterministic replay and observability
+- no hidden execution state outside observations or explicit runtime state
+
+Deliverables:
+- explicit runtime support for multi-step tool composition
+- validated intermediate result passing design
+- tests for chained deterministic math/vector workflows
+- tests for malformed multi-step plans and bad intermediate references
+- documented composition contract
+
+Explicit choices:
+- keep intermediate state structured and machine-validated
+- prefer deterministic composition tools or runtime-supported chaining over free-form model reasoning
+- do not allow arbitrary code-like expressions for intermediate references
+- preserve the single runtime loop rather than introducing a separate orchestration engine
+
+Acceptance criteria:
+- requests like `normalize vector [7, 9, 19] then scale it by 2` can complete through validated multi-step execution
+- malformed multi-step plans fail safely
+- intermediate results are observable in logs and observations
+- tool chaining does not bypass existing allowlists or validation boundaries
+
+Delivery checklist:
+- define structured intermediate-value references
+- update runtime to execute validated multi-step tool plans
+- add deterministic and LLM-path tests for chained workflows
+- document supported composition patterns and limits
+
+Definition of done:
+- multi-step tool workflows are supported through explicit validated state passing
+- chained execution is observable and bounded
+- invalid multi-step plans cannot execute unchecked actions
+
+## Phase 7: LLM as Explainer
 
 Objective:
 Use the LLM where it adds real value without risking correctness.
@@ -705,7 +768,7 @@ Evaluation goals:
 Recommended implementation choice:
 - keep a versioned golden dataset in the repository and run it in CI for deterministic phases and nightly for provider-dependent phases
 
-## Phase 7: Short-Term Memory
+## Phase 8: Short-Term Memory
 
 Objective:
 Support follow-up questions within a session.
@@ -754,7 +817,7 @@ Definition of done:
 - planner and reflector both consume state without introducing hidden globals
 - tests verify session context changes behavior in expected ways
 
-## Phase 8: Long-Term Memory
+## Phase 9: Long-Term Memory
 
 Objective:
 Persist useful information across sessions.
@@ -805,7 +868,7 @@ Definition of done:
 - storage implementation can change without application-layer refactors
 - tests cover insert, query, and retrieval filtering behavior
 
-## Phase 9: RAG for Grounding
+## Phase 10: RAG for Grounding
 
 Objective:
 Ground explanations and advanced math help in documents.
@@ -859,7 +922,7 @@ Definition of done:
 - citations are present and testable for grounded flows
 - vector store remains replaceable behind the retrieval port
 
-## Phase 10: MCP Integration
+## Phase 11: MCP Integration
 
 Objective:
 Allow the agent to use external tools or expose its own capabilities.
@@ -908,7 +971,7 @@ Definition of done:
 - MCP failures do not break local execution paths
 - capability discovery and invocation behavior are covered by tests
 
-## Phase 11: Production Hardening
+## Phase 12: Production Hardening
 
 Objective:
 Make the system operational, not just functional.
@@ -1025,6 +1088,7 @@ This order keeps the project coherent and teachable.
 9. Phase 9
 10. Phase 10
 11. Phase 11
+12. Phase 12
 
 Do not introduce memory before the runtime loop is stable.
 Do not introduce RAG before the LLM planner is safe.
@@ -1094,7 +1158,7 @@ What it is:
 - retrieve relevant documents first, then generate or explain using them
 
 How it is used here:
-- introduced in Phase 9
+- introduced in Phase 10
 - the agent retrieves formula sheets, notes, or worked examples before explanation
 
 Why it is used:
@@ -1108,7 +1172,7 @@ What it is:
 - in-session state that lasts for one conversation or run
 
 How it is used here:
-- introduced in Phase 7
+- introduced in Phase 8
 - stores recent questions, tool outputs, last answer, and preferences
 
 Why it is used:
@@ -1122,7 +1186,7 @@ What it is:
 - persistent storage of useful information across sessions
 
 How it is used here:
-- introduced in Phase 8
+- introduced in Phase 9
 - stores user preferences, solved examples, and prior useful artifacts
 
 Why it is used:
@@ -1137,7 +1201,7 @@ What it is:
 - a standard way for models/agents to discover and use tools or context providers
 
 How it is used here:
-- introduced in Phase 10
+- introduced in Phase 11
 - the agent can consume external MCP tools or expose its own capabilities through MCP
 
 Why it is used:

@@ -106,6 +106,26 @@ def test_math_planner_routes_extended_trig_requests() -> None:
     }
 
 
+def test_math_planner_accepts_implicit_pi_multiplication() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "cos(2pi)",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == TRIG_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {
+        "function": "cos",
+        "value": 6.283185307179586,
+        "mode": "radians",
+    }
+
+
 def test_math_planner_routes_vector_requests() -> None:
     planner = MathPlanner()
 
@@ -121,8 +141,45 @@ def test_math_planner_routes_vector_requests() -> None:
     assert plan.steps[0].tool_call.tool_name == VECTOR_TOOL_NAME
     assert plan.steps[0].tool_call.tool_input == {
         "operation": "dot",
-        "vector_a": [1.0, 2.0],
-        "vector_b": [3.0, 4.0],
+        "vectors": [[1.0, 2.0], [3.0, 4.0]],
+    }
+
+
+def test_math_planner_routes_vector_normalize_requests() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "normalize vector [7, 9, 19]",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == VECTOR_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {
+        "operation": "normalize",
+        "vectors": [[7.0, 9.0, 19.0]],
+    }
+
+
+def test_math_planner_treats_norm_as_normalize_alias() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "vector norm [3, 4]",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == VECTOR_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {
+        "operation": "normalize",
+        "vectors": [[3.0, 4.0]],
     }
 
 

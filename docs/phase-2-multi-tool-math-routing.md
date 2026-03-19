@@ -127,16 +127,38 @@ Successful output includes:
 
 - `add`
 - `dot`
-- `norm`
+- `normalize`
+- `magnitude`
 - `scalar_mul`
+
+User-facing aliases:
+
+- `norm` routes to `normalize`
+
+Input shape:
+
+- `operation`
+- `vectors`
+- optional `scalar`
+
+Examples:
+
+- `{"operation": "add", "vectors": [[1, 2], [3, 4]]}`
+- `{"operation": "add", "vectors": [[1, 2], [3, 4], [5, 6]]}`
+- `{"operation": "dot", "vectors": [[1, 2], [3, 4]]}`
+- `{"operation": "normalize", "vectors": [[3, 4]]}`
+- `{"operation": "magnitude", "vectors": [[3, 4]]}`
+- `{"operation": "scalar_mul", "vectors": [[1, 2]], "scalar": 2}`
 
 Validation rules include:
 
 - vectors must be non-empty
 - vector items must be numeric
-- `add` and `dot` require two vectors
+- `add` requires at least two vectors
+- `dot` requires exactly two vectors
 - vector dimensions must match for `add` and `dot`
-- `norm` requires exactly one vector
+- `normalize` requires exactly one vector and rejects the zero vector
+- `magnitude` requires exactly one vector
 - `scalar_mul` requires one vector and one scalar
 
 Successful output includes:
@@ -148,6 +170,7 @@ Successful output includes:
 Why this matters:
 
 - the tool owns domain-specific validation for vector shapes
+- the contract can scale beyond exactly two input vectors
 - shape mismatch errors are returned as structured validation failures
 - the runtime does not need vector-specific branching
 

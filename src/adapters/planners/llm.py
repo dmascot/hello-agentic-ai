@@ -1,0 +1,319 @@
+import json
+from pathlib import Path
+from string import Template
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from adapters.tools.trig_support import parse_trig_value
+from application.ports.llm_router import LLMRouter
+from application.ports.planner import Planner
+from domain.goal import Goal
+from domain.observation import Observation
+from domain.plan import Plan, PlanStep, ToolCall
+from domain.tool_names import (
+    ARITHMETIC_TOOL_NAME,
+    EXPRESSION_TOOL_NAME,
+    TRIG_TOOL_NAME,
+    VECTOR_TOOL_NAME,
+)
+
+TRIG_FUNCTIONS = {"sin", "cos", "tan", "sec", "csc", "cot"}
+
+
+class LLMPlanStepModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["thought", "tool", "finish"]
+    rationale: str = ""
+    tool_name: str | None = None
+    tool_input: dict[str, Any] | None = None
+    final_message: str | None = None
+
+    @model_validator(mode="after")
+    def validate_shape(self) -> "LLMPlanStepModel":
+        if self.kind == "tool" and (self.tool_name is None or self.tool_input is None):
+            raise ValueError("Tool steps require tool_name and tool_input.")
+        if self.kind == "finish" and self.final_message is None:
+            raise ValueError("Finish steps require final_message.")
+        return self
+
+
+class LLMPlanModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    steps: list[LLMPlanStepModel] = Field(min_length=1)
+
+
+class LLMPlanner:
+    def __init__(
+        self,
+        *,
+        router: LLMRouter,
+        fallback_planner: Planner,
+        allowlisted_tools: tuple[str, ...],
+        max_steps: int,
+        prompt_name: str = "default",
+        prompt_dir: Path | None = None,
+        debug: bool = False,
+    ) -> None:
+        self._router = router
+        self._fallback_planner = fallback_planner
+        self._allowlisted_tools = set(allowlisted_tools)
+        self._max_steps = max_steps
+        self._prompt_name = prompt_name
+        self._prompt_dir = prompt_dir or Path(__file__).with_name("prompts")
+        self._debug = debug
+        self._last_metadata: dict[str, object] = {"planner": "llm", "fallback": False}
+
+    async def create_plan(
+        self,
+        goal: Goal,
+        user_message: str,
+        history: list[Observation],
+    ) -> Plan:
+        client = self._router.client_for(task="planning")
+        raw_response = ""
+        fallback_plan = await self._safe_fallback_plan(goal, user_message, history)
+        try:
+            raw_response = await client.complete_json(
+                system_prompt=self._system_prompt(),
+                user_prompt=self._user_prompt(
+                    goal=goal,
+                    user_message=user_message,
+                    history=history,
+                ),
+            )
+            llm_plan = LLMPlanModel.model_validate_json(raw_response)
+            domain_plan = self._sanitize_plan(
+                plan=self._to_domain_plan(llm_plan),
+                fallback_plan=fallback_plan,
+            )
+            self._last_metadata = {
+                "planner": "llm",
+                "fallback": False,
+            }
+            if self._debug:
+                self._last_metadata["raw_response"] = raw_response
+                self._last_metadata["validated_plan"] = [
+                    {
+                        "kind": step.kind,
+                        "rationale": step.rationale,
+                        "tool_name": (
+                            step.tool_call.tool_name if step.tool_call is not None else None
+                        ),
+                        "tool_input": (
+                            step.tool_call.tool_input if step.tool_call is not None else None
+                        ),
+                        "final_message": step.final_message,
+                    }
+                    for step in domain_plan.steps
+                ]
+            return domain_plan
+        except (RuntimeError, ValidationError, ValueError, KeyError, json.JSONDecodeError) as exc:
+            self._last_metadata = {
+                "planner": "llm",
+                "fallback": True,
+                "fallback_reason": exc.__class__.__name__,
+                "fallback_error": str(exc),
+            }
+            if self._debug:
+                self._last_metadata["raw_response"] = raw_response
+            return fallback_plan
+
+    def planning_metadata(self) -> dict[str, object]:
+        return dict(self._last_metadata)
+
+    async def _safe_fallback_plan(
+        self,
+        goal: Goal,
+        user_message: str,
+        history: list[Observation],
+    ) -> Plan:
+        try:
+            return await self._fallback_planner.create_plan(goal, user_message, history)
+        except ValueError as exc:
+            return Plan(
+                steps=[
+                    PlanStep(
+                        kind="finish",
+                        rationale="fallback_planner_error",
+                        final_message=str(exc),
+                    )
+                ]
+            )
+
+    def _system_prompt(self) -> str:
+        tools = ", ".join(sorted(self._allowlisted_tools))
+        template = self._load_prompt_template()
+        return template.safe_substitute(
+            tools=tools,
+            max_steps=self._max_steps,
+        )
+
+    def _load_prompt_template(self) -> Template:
+        prompt_path = self._prompt_dir / f"{self._prompt_name}.txt"
+        try:
+            prompt_text = prompt_path.read_text(encoding="utf-8")
+        except FileNotFoundError as exc:
+            raise RuntimeError(f"LLM planner prompt `{self._prompt_name}` was not found.") from exc
+        return Template(prompt_text)
+
+    def _user_prompt(
+        self,
+        *,
+        goal: Goal,
+        user_message: str,
+        history: list[Observation],
+    ) -> str:
+        recent_history = history[-4:]
+        history_lines = [
+            {
+                "event": observation.event,
+                "data": observation.data,
+            }
+            for observation in recent_history
+        ]
+        return json.dumps(
+            {
+                "goal": {
+                    "description": goal.description,
+                    "success_criteria": goal.success_criteria,
+                },
+                "user_message": user_message,
+                "history": history_lines,
+            }
+        )
+
+    def _to_domain_plan(self, llm_plan: LLMPlanModel) -> Plan:
+        if len(llm_plan.steps) > self._max_steps:
+            raise ValueError("LLM plan exceeds max_steps.")
+
+        domain_steps: list[PlanStep] = []
+        saw_tool = False
+        for step in llm_plan.steps:
+            if step.kind == "thought":
+                domain_steps.append(PlanStep(kind="thought", rationale=step.rationale))
+                continue
+
+            if step.kind == "tool":
+                if step.tool_name not in self._allowlisted_tools:
+                    raise ValueError("LLM plan selected a disallowed tool.")
+                saw_tool = True
+                domain_steps.append(
+                    PlanStep(
+                        kind="tool",
+                        rationale=step.rationale,
+                        tool_call=ToolCall(
+                            tool_name=str(step.tool_name),
+                            tool_input=dict(step.tool_input or {}),
+                        ),
+                    )
+                )
+                continue
+
+            domain_steps.append(
+                PlanStep(
+                    kind="finish",
+                    rationale=step.rationale,
+                    final_message=step.final_message,
+                )
+            )
+
+        if not saw_tool:
+            raise ValueError("LLM plan must include at least one tool step.")
+        return Plan(steps=domain_steps)
+
+    def _sanitize_plan(self, *, plan: Plan, fallback_plan: Plan) -> Plan:
+        llm_tool_steps = [step for step in plan.steps if step.kind == "tool"]
+        fallback_tool_steps = [step for step in fallback_plan.steps if step.kind == "tool"]
+
+        if len(llm_tool_steps) != 1:
+            raise ValueError("LLM plan must contain exactly one executable tool step.")
+        if len(fallback_tool_steps) > 1:
+            raise ValueError("Fallback planner produced an unsupported multi-tool plan.")
+
+        llm_tool_step = llm_tool_steps[0]
+        llm_tool_call = llm_tool_step.tool_call
+        fallback_tool_call = fallback_tool_steps[0].tool_call if fallback_tool_steps else None
+        if llm_tool_call is None:
+            raise ValueError("Tool step is missing a tool call.")
+        llm_tool_call = self._normalize_tool_call(llm_tool_call)
+        if fallback_tool_call is not None:
+            if not self._tool_route_is_compatible(
+                llm_tool_name=llm_tool_call.tool_name,
+                fallback_tool_name=fallback_tool_call.tool_name,
+            ):
+                raise ValueError("LLM selected a tool that does not match deterministic routing.")
+        if not self._tool_input_is_compatible(
+            tool_name=llm_tool_call.tool_name,
+            tool_input=llm_tool_call.tool_input,
+        ):
+            raise ValueError("LLM selected a tool input shape that does not match the tool schema.")
+        normalized_steps = [
+            PlanStep(
+                kind=step.kind,
+                rationale=step.rationale,
+                tool_call=llm_tool_call if step is llm_tool_step else step.tool_call,
+                final_message=step.final_message,
+            )
+            for step in plan.steps
+        ]
+        return Plan(steps=normalized_steps)
+
+    def _tool_route_is_compatible(self, *, llm_tool_name: str, fallback_tool_name: str) -> bool:
+        if llm_tool_name == fallback_tool_name:
+            return True
+        return (
+            fallback_tool_name == TRIG_TOOL_NAME
+            and llm_tool_name == EXPRESSION_TOOL_NAME
+        )
+
+    def _normalize_tool_call(self, tool_call: ToolCall) -> ToolCall:
+        if tool_call.tool_name != TRIG_TOOL_NAME:
+            if tool_call.tool_name != VECTOR_TOOL_NAME:
+                return tool_call
+            return self._normalize_vector_tool_call(tool_call)
+
+        tool_input = dict(tool_call.tool_input)
+        value = tool_input.get("value")
+        mode = tool_input.get("mode")
+        if isinstance(value, str) and isinstance(mode, str):
+            resolved_value, resolved_mode = parse_trig_value(value, mode)
+            tool_input["value"] = resolved_value
+            tool_input["mode"] = resolved_mode
+        return ToolCall(tool_name=tool_call.tool_name, tool_input=tool_input)
+
+    def _normalize_vector_tool_call(self, tool_call: ToolCall) -> ToolCall:
+        tool_input = dict(tool_call.tool_input)
+        operation = tool_input.get("operation")
+        if isinstance(operation, str):
+            tool_input["operation"] = {
+                "norm": "normalize",
+                "normalize": "normalize",
+                "multiply_scalar": "scalar_mul",
+                "scale": "scalar_mul",
+            }.get(operation, operation)
+        if "vector" in tool_input and "vectors" not in tool_input:
+            vector = tool_input.pop("vector")
+            tool_input["vectors"] = [vector]
+        return ToolCall(tool_name=tool_call.tool_name, tool_input=tool_input)
+
+    def _tool_input_is_compatible(self, *, tool_name: str, tool_input: dict[str, Any]) -> bool:
+        if tool_name in {ARITHMETIC_TOOL_NAME, EXPRESSION_TOOL_NAME}:
+            return set(tool_input) == {"expression"} and isinstance(
+                tool_input.get("expression"), str
+            )
+        if tool_name == TRIG_TOOL_NAME:
+            return (
+                set(tool_input) == {"function", "value", "mode"}
+                and tool_input.get("function") in TRIG_FUNCTIONS
+                and isinstance(tool_input.get("value"), int | float)
+                and tool_input.get("mode") in {"degrees", "radians"}
+            )
+        if tool_name == VECTOR_TOOL_NAME:
+            allowed_keys = {"operation", "vectors", "scalar"}
+            return set(tool_input).issubset(allowed_keys) and isinstance(
+                tool_input.get("operation"), str
+            ) and isinstance(tool_input.get("vectors"), list)
+        return False

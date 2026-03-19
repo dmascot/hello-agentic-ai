@@ -10,7 +10,7 @@ class ToolCall:
 
 @dataclass(frozen=True)
 class PlanStep:
-    kind: Literal["tool", "finish"]
+    kind: Literal["thought", "tool", "finish"]
     rationale: str = ""
     tool_call: ToolCall | None = None
     final_message: str | None = None
@@ -19,4 +19,3 @@ class PlanStep:
 @dataclass(frozen=True)
 class Plan:
     steps: list[PlanStep]
-

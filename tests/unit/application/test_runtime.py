@@ -1,10 +1,14 @@
 import asyncio
 
+from adapters.llm.router import StaticLLMRouter
+from adapters.planners.llm import LLMPlanner
+from adapters.planners.math import MathPlanner
 from adapters.reflectors.math_result import MathResultReflector
 from application.policies.retry import RetryPolicy
 from application.runtime import AgentRuntime
 from domain.goal import Goal
 from domain.tool import ToolResult
+from domain.tool_names import ARITHMETIC_TOOL_NAME, EXPRESSION_TOOL_NAME, TRIG_TOOL_NAME
 
 
 class PlannerStub:
@@ -71,6 +75,16 @@ class ToolExecutorFake:
         return ToolResult(ok=True, data={"value": 4})
 
 
+class LLMClientStub:
+    def __init__(self, response: str) -> None:
+        self._response = response
+
+    async def complete_json(self, *, system_prompt: str, user_prompt: str) -> str:
+        del system_prompt
+        del user_prompt
+        return self._response
+
+
 def test_runtime_executes_plan_and_returns_reflection_message() -> None:
     runtime = AgentRuntime(
         planner=PlannerFake(),
@@ -93,6 +107,147 @@ def test_runtime_executes_plan_and_returns_reflection_message() -> None:
     assert result.observations[1].data["tool_name"] == "math.arithmetic"
     assert result.observations[0].event == "attempt_started"
     assert result.observations[1].event == "tool_result"
+
+
+def test_runtime_executes_llm_plan_with_normalized_symbolic_trig_input() -> None:
+    class ExpectNormalizedTrigToolExecutor:
+        async def run(self, tool_name, tool_input):
+            assert tool_name == TRIG_TOOL_NAME
+            assert tool_input == {
+                "function": "cos",
+                "value": 6.283185307179586,
+                "mode": "radians",
+            }
+            return ToolResult(ok=True, data={"value": 1.0, "value_kind": "scalar"})
+
+    runtime = AgentRuntime(
+        planner=LLMPlanner(
+            router=StaticLLMRouter(
+                default_client=LLMClientStub(
+                    """
+                    {
+                      "steps": [
+                        {
+                          "kind": "tool",
+                          "tool_name": "math.trig",
+                          "tool_input": {"function": "cos", "value": "2pi", "mode": "radians"}
+                        }
+                      ]
+                    }
+                    """
+                )
+            ),
+            fallback_planner=MathPlanner(),
+            allowlisted_tools=(ARITHMETIC_TOOL_NAME, EXPRESSION_TOOL_NAME, TRIG_TOOL_NAME),
+            max_steps=4,
+        ),
+        reflector=MathResultReflector(),
+        tools=ExpectNormalizedTrigToolExecutor(),
+    )
+
+    result = asyncio.run(
+        runtime.run(
+            goal=Goal(description="solve trig", success_criteria="return the result"),
+            user_message="cos(2pi)",
+        )
+    )
+
+    assert result.final_message == "1"
+
+
+def test_runtime_prefers_reflection_message_over_finish_placeholder_on_success() -> None:
+    class PlannerWithPlaceholderFinish:
+        async def create_plan(self, goal, user_message, history):
+            del goal
+            del user_message
+            del history
+            from domain.plan import Plan, PlanStep, ToolCall
+
+            return Plan(
+                steps=[
+                    PlanStep(
+                        kind="tool",
+                        tool_call=ToolCall(
+                            tool_name="math.arithmetic",
+                            tool_input={"expression": "2 + 2"},
+                        ),
+                    ),
+                    PlanStep(kind="finish", final_message="done"),
+                ]
+            )
+
+    runtime = AgentRuntime(
+        planner=PlannerWithPlaceholderFinish(),
+        reflector=ReflectorFake(),
+        tools=ToolExecutorFake(),
+    )
+
+    result = asyncio.run(
+        runtime.run(
+            goal=Goal(description="solve arithmetic", success_criteria="return the result"),
+            user_message="2 + 2",
+        )
+    )
+
+    assert result.final_message == "4"
+
+
+def test_runtime_prefers_reflection_error_over_finish_placeholder_on_failure() -> None:
+    class PlannerWithPlaceholderFinish:
+        async def create_plan(self, goal, user_message, history):
+            del goal
+            del user_message
+            del history
+            from domain.plan import Plan, PlanStep, ToolCall
+
+            return Plan(
+                steps=[
+                    PlanStep(
+                        kind="tool",
+                        tool_call=ToolCall(
+                            tool_name="math.trig",
+                            tool_input={"expression": "cos(2) + sin(pi/2)"},
+                        ),
+                    ),
+                    PlanStep(kind="finish", final_message="done"),
+                ]
+            )
+
+    class ErrorReflector:
+        async def reflect(self, goal, observations):
+            del goal
+            del observations
+            return {
+                "status": "error",
+                "final_message": "Invalid trig tool input.",
+                "reason": "tool_failed",
+                "retryable": False,
+            }
+
+    class FailingToolExecutor:
+        async def run(self, tool_name, tool_input):
+            del tool_name
+            del tool_input
+            return ToolResult(
+                ok=False,
+                data={"category": "validation_error", "code": "bad_input"},
+                error="Invalid trig tool input.",
+            )
+
+    runtime = AgentRuntime(
+        planner=PlannerWithPlaceholderFinish(),
+        reflector=ErrorReflector(),
+        tools=FailingToolExecutor(),
+    )
+
+    result = asyncio.run(
+        runtime.run(
+            goal=Goal(description="solve arithmetic", success_criteria="return the result"),
+            user_message="cos(2) + sin(pi/2)",
+        )
+    )
+
+    assert result.final_message == "Invalid trig tool input."
 
 
 def test_runtime_requires_tool_steps_to_include_tool_call() -> None:

@@ -29,9 +29,25 @@ class AgentRuntime:
             observations.append(Observation(event="attempt_started", data={"attempt": attempt}))
             attempt_observations: list[Observation] = []
             plan = await self._planner.create_plan(goal, user_message, observations)
+            planning_metadata = getattr(self._planner, "planning_metadata", None)
+            if callable(planning_metadata):
+                metadata = dict(planning_metadata())
+                metadata["attempt"] = attempt
+                planner_observation = Observation(event="planner_decision", data=metadata)
+                observations.append(planner_observation)
+                attempt_observations.append(planner_observation)
             finish_message: str | None = None
 
             for step in plan.steps:
+                if step.kind == "thought":
+                    thought_observation = Observation(
+                        event="thought",
+                        data={"attempt": attempt, "rationale": step.rationale},
+                    )
+                    observations.append(thought_observation)
+                    attempt_observations.append(thought_observation)
+                    continue
+
                 if step.kind == "tool":
                     if step.tool_call is None:
                         planner_observation = Observation(
@@ -74,7 +90,11 @@ class AgentRuntime:
                     finish_message = step.final_message
                     break
 
-            if not attempt_observations and finish_message is not None:
+            has_executable_observation = any(
+                observation.event in {"tool_result", "planner_error"}
+                for observation in attempt_observations
+            )
+            if not has_executable_observation and finish_message is not None:
                 reflection = {
                     "status": "error",
                     "category": "validation_error",
@@ -90,7 +110,7 @@ class AgentRuntime:
                 )
 
             reflection = await self._reflector.reflect(goal, attempt_observations or observations)
-            final_message = finish_message or str(reflection["final_message"])
+            final_message = str(reflection["final_message"])
             if reflection.get("status") == "success":
                 return AgentResult(
                     final_message=final_message,

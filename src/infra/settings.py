@@ -10,4 +10,10 @@ class Settings(BaseSettings):
     max_steps: int = Field(default=8, ge=1)
     max_retries: int = Field(default=1, ge=0)
     tool_timeout_seconds: float = Field(default=5.0, gt=0.0)
-
+    llm_provider: str = Field(default="none")
+    llm_model: str = Field(default="gpt-5-mini")
+    llm_base_url: str = Field(default="")
+    llm_api_key: str | None = Field(default=None)
+    llm_timeout_seconds: float = Field(default=15.0, gt=0.0)
+    llm_prompt_name: str = Field(default="default", min_length=1)
+    llm_debug: bool = Field(default=False)
