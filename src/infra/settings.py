@@ -16,4 +16,5 @@ class Settings(BaseSettings):
     llm_api_key: str | None = Field(default=None)
     llm_timeout_seconds: float = Field(default=15.0, gt=0.0)
     llm_prompt_name: str = Field(default="default", min_length=1)
+    llm_explain_prompt_name: str = Field(default="default", min_length=1)
     llm_debug: bool = Field(default=False)

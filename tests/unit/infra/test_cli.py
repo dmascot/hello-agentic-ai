@@ -8,6 +8,7 @@ def test_build_parser_uses_expected_default_message() -> None:
     args = parser.parse_args([])
 
     assert args.user_message == "2 + 2"
+    assert args.explain is False
 
 
 def test_parse_args_reads_positional_user_message(monkeypatch) -> None:
@@ -16,3 +17,13 @@ def test_parse_args_reads_positional_user_message(monkeypatch) -> None:
     args = parse_args()
 
     assert args.user_message == "sin(0)"
+    assert args.explain is False
+
+
+def test_parse_args_reads_explain_flag(monkeypatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["math-tutor-agent", "--explain", "2 + 2"])
+
+    args = parse_args()
+
+    assert args.user_message == "2 + 2"
+    assert args.explain is True

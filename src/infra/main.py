@@ -13,6 +13,7 @@ from application.policies.retry import RetryPolicy
 from application.runtime import AgentRuntime
 from domain.goal import Goal
 from infra.cli import parse_args
+from infra.explainer_factory import build_explainer
 from infra.logging import configure_logging
 from infra.planner_factory import build_planner
 from infra.settings import Settings
@@ -34,6 +35,7 @@ def main() -> None:
     tool_registry = ToolRegistry([ArithmeticTool(), ExpressionTool(), TrigTool(), VectorTool()])
     tool_executor = LocalToolExecutor(tool_registry)
     planner = build_planner(settings)
+    explainer = build_explainer(settings) if args.explain else None
 
     runtime = AgentRuntime(
         planner=planner,
@@ -82,7 +84,30 @@ def main() -> None:
                 error = latest.get("fallback_error")
                 if error:
                     print(f"[llm-debug] error={error}", file=sys.stderr)
+    explanation = (
+        asyncio.run(explainer.explain(user_message=args.user_message, result=result))
+        if explainer
+        else None
+    )
+    if explainer is not None:
+        metadata = explainer.explanation_metadata()
+        fallback = bool(metadata.get("fallback", False))
+        message = f"[explainer=llm fallback={'yes' if fallback else 'no'}]"
+        reason = metadata.get("fallback_reason")
+        if reason:
+            message = f"{message} reason={reason}"
+        print(message, file=sys.stderr)
+        if settings.llm_debug:
+            raw_response = metadata.get("raw_response")
+            if raw_response:
+                print(
+                    f"[llm-debug] explain_raw_response={_format_llm_debug_value(raw_response)}",
+                    file=sys.stderr,
+                )
     print(result.final_message)
+    if explanation:
+        print()
+        print(explanation)
 
 
 if __name__ == "__main__":

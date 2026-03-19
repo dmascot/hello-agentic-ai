@@ -15,6 +15,7 @@ def test_settings_defaults(monkeypatch) -> None:
     monkeypatch.delenv("MATH_TUTOR_LLM_API_KEY", raising=False)
     monkeypatch.delenv("MATH_TUTOR_LLM_TIMEOUT_SECONDS", raising=False)
     monkeypatch.delenv("MATH_TUTOR_LLM_PROMPT_NAME", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_LLM_EXPLAIN_PROMPT_NAME", raising=False)
     monkeypatch.delenv("MATH_TUTOR_LLM_DEBUG", raising=False)
 
     settings = Settings()
@@ -25,6 +26,7 @@ def test_settings_defaults(monkeypatch) -> None:
     assert settings.llm_provider == "none"
     assert settings.llm_model == "gpt-5-mini"
     assert settings.llm_prompt_name == "default"
+    assert settings.llm_explain_prompt_name == "default"
     assert settings.llm_debug is False
 
 
@@ -35,6 +37,7 @@ def test_settings_reads_environment_overrides(monkeypatch) -> None:
     monkeypatch.setenv("MATH_TUTOR_LLM_PROVIDER", "ollama")
     monkeypatch.setenv("MATH_TUTOR_LLM_MODEL", "llama3.2")
     monkeypatch.setenv("MATH_TUTOR_LLM_PROMPT_NAME", "strict_local")
+    monkeypatch.setenv("MATH_TUTOR_LLM_EXPLAIN_PROMPT_NAME", "teacher")
     monkeypatch.setenv("MATH_TUTOR_LLM_DEBUG", "true")
 
     settings = Settings()
@@ -45,6 +48,7 @@ def test_settings_reads_environment_overrides(monkeypatch) -> None:
     assert settings.llm_provider == "ollama"
     assert settings.llm_model == "llama3.2"
     assert settings.llm_prompt_name == "strict_local"
+    assert settings.llm_explain_prompt_name == "teacher"
     assert settings.llm_debug is True
 
 
