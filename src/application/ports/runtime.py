@@ -22,4 +22,5 @@ class Runtime(Protocol):
         goal: Goal,
         user_message: str,
         state: AgentState | None = None,
+        memory_namespace: str | None = None,
     ) -> AgentResult: ...

@@ -16,6 +16,7 @@ from domain.goal import Goal
 from infra.cli import parse_args
 from infra.explainer_factory import build_explainer
 from infra.logging import configure_logging
+from infra.memory_factory import build_memory_store
 from infra.planner_factory import build_planner
 from infra.settings import Settings
 
@@ -88,6 +89,7 @@ def _run_turn(
     *,
     runtime: AgentRuntime,
     explainer,
+    memory_store,
     settings: Settings,
     user_message: str,
     state: AgentState | None = None,
@@ -100,6 +102,7 @@ def _run_turn(
             ),
             user_message=user_message,
             state=state,
+            memory_namespace=settings.memory_namespace if memory_store is not None else None,
         )
     )
     _print_llm_metadata(settings, result)
@@ -124,6 +127,7 @@ def main() -> None:
     tool_executor = LocalToolExecutor(tool_registry)
     planner = build_planner(settings)
     explainer = build_explainer(settings) if args.explain else None
+    memory_store = build_memory_store(settings)
 
     runtime = AgentRuntime(
         planner=planner,
@@ -131,6 +135,8 @@ def main() -> None:
         tools=tool_executor,
         retry_policy=RetryPolicy(max_retries=settings.max_retries),
         state_capacity=settings.session_memory_size,
+        memory_store=memory_store,
+        memory_retrieval_limit=settings.memory_retrieval_limit,
     )
     if args.session:
         state: AgentState | None = None
@@ -140,6 +146,7 @@ def main() -> None:
                 result = _run_turn(
                     runtime=runtime,
                     explainer=explainer,
+                    memory_store=memory_store,
                     settings=settings,
                     user_message=current_message,
                     state=state,
@@ -157,6 +164,7 @@ def main() -> None:
     _run_turn(
         runtime=runtime,
         explainer=explainer,
+        memory_store=memory_store,
         settings=settings,
         user_message=args.user_message,
     )

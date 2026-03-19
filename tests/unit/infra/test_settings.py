@@ -9,6 +9,10 @@ def test_settings_defaults(monkeypatch) -> None:
     monkeypatch.delenv("MATH_TUTOR_MAX_STEPS", raising=False)
     monkeypatch.delenv("MATH_TUTOR_MAX_RETRIES", raising=False)
     monkeypatch.delenv("MATH_TUTOR_SESSION_MEMORY_SIZE", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_MEMORY_BACKEND", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_MEMORY_DATABASE_PATH", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_MEMORY_NAMESPACE", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_MEMORY_RETRIEVAL_LIMIT", raising=False)
     monkeypatch.delenv("MATH_TUTOR_TOOL_TIMEOUT_SECONDS", raising=False)
     monkeypatch.delenv("MATH_TUTOR_LLM_PROVIDER", raising=False)
     monkeypatch.delenv("MATH_TUTOR_LLM_MODEL", raising=False)
@@ -25,6 +29,10 @@ def test_settings_defaults(monkeypatch) -> None:
     assert settings.max_steps == 8
     assert settings.max_retries == 1
     assert settings.session_memory_size == 4
+    assert settings.memory_backend == "none"
+    assert settings.memory_database_path == ".state/math_tutor_memory.sqlite3"
+    assert settings.memory_namespace == "default"
+    assert settings.memory_retrieval_limit == 3
     assert settings.llm_provider == "none"
     assert settings.llm_model == "gpt-5-mini"
     assert settings.llm_prompt_name == "default"
@@ -36,6 +44,10 @@ def test_settings_reads_environment_overrides(monkeypatch) -> None:
     monkeypatch.setenv("MATH_TUTOR_ENV", "test")
     monkeypatch.setenv("MATH_TUTOR_MAX_STEPS", "12")
     monkeypatch.setenv("MATH_TUTOR_SESSION_MEMORY_SIZE", "6")
+    monkeypatch.setenv("MATH_TUTOR_MEMORY_BACKEND", "sqlite")
+    monkeypatch.setenv("MATH_TUTOR_MEMORY_DATABASE_PATH", "/tmp/math-memory.sqlite3")
+    monkeypatch.setenv("MATH_TUTOR_MEMORY_NAMESPACE", "alice")
+    monkeypatch.setenv("MATH_TUTOR_MEMORY_RETRIEVAL_LIMIT", "5")
     monkeypatch.setenv("MATH_TUTOR_TOOL_TIMEOUT_SECONDS", "2.5")
     monkeypatch.setenv("MATH_TUTOR_LLM_PROVIDER", "ollama")
     monkeypatch.setenv("MATH_TUTOR_LLM_MODEL", "llama3.2")
@@ -48,6 +60,10 @@ def test_settings_reads_environment_overrides(monkeypatch) -> None:
     assert settings.env == "test"
     assert settings.max_steps == 12
     assert settings.session_memory_size == 6
+    assert settings.memory_backend == "sqlite"
+    assert settings.memory_database_path == "/tmp/math-memory.sqlite3"
+    assert settings.memory_namespace == "alice"
+    assert settings.memory_retrieval_limit == 5
     assert settings.tool_timeout_seconds == 2.5
     assert settings.llm_provider == "ollama"
     assert settings.llm_model == "llama3.2"

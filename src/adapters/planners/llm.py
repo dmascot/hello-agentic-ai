@@ -210,6 +210,16 @@ class LLMPlanner:
             }
             for snapshot in state.recent_tool_results[-2:]
         ]
+        memory_hits = [
+            {
+                "kind": record.kind,
+                "key": record.key,
+                "value": record.value,
+                "summary": record.summary,
+                "metadata": record.metadata,
+            }
+            for record in state.memory_hits[:3]
+        ]
         return {
             "recent_questions": state.recent_questions[-3:],
             "last_answer": state.last_answer,
@@ -218,6 +228,7 @@ class LLMPlanner:
             "last_value": state.last_value,
             "preferences": state.preferences,
             "recent_tool_results": recent_tool_results,
+            "memory_hits": memory_hits,
         }
 
     def _to_domain_plan(self, llm_plan: LLMPlanModel) -> Plan:

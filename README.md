@@ -59,6 +59,11 @@ In session mode, short-term memory stays alive for follow-ups such as:
 
 Exit the session with `quit`, `exit`, or `Ctrl-D`.
 
+Long-term memory is separate from `--session`:
+
+- `--session` keeps live in-process context for one conversation
+- long-term memory persists selected preferences and solved examples across runs
+
 ## LLM Configuration
 
 Example Ollama setup:
@@ -77,3 +82,16 @@ Optional prompt selection:
 export MATH_TUTOR_LLM_PROMPT_NAME=v3
 export MATH_TUTOR_LLM_EXPLAIN_PROMPT_NAME=default
 ```
+
+## Long-Term Memory Configuration
+
+Enable SQLite-backed memory:
+
+```bash
+export MATH_TUTOR_MEMORY_BACKEND=sqlite
+export MATH_TUTOR_MEMORY_DATABASE_PATH=.state/math_tutor_memory.sqlite3
+export MATH_TUTOR_MEMORY_NAMESPACE=default
+export MATH_TUTOR_MEMORY_RETRIEVAL_LIMIT=3
+```
+
+This persists selected preferences and solved examples across runs. It complements `--session`; it does not replace it.

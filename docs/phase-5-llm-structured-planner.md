@@ -222,6 +222,8 @@ Current behavior:
 
 This keeps prompt versioning simple and makes it possible to test prompt variants by file name without changing code.
 
+This is intentionally only a prompt source choice. The planner and explainer should remain compatible with future prompt sources, such as a database-backed prompt store, without changing their core responsibilities.
+
 ## Testing
 
 Phase 5 adds tests for:

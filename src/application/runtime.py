@@ -1,6 +1,7 @@
 import re
 
 from application.policies.retry import RetryPolicy
+from application.ports.memory_store import MemoryStore
 from application.ports.planner import Planner
 from application.ports.reflector import Reflector
 from application.ports.runtime import AgentResult
@@ -19,12 +20,16 @@ class AgentRuntime:
         tools: ToolExecutor,
         retry_policy: RetryPolicy | None = None,
         state_capacity: int = 4,
+        memory_store: MemoryStore | None = None,
+        memory_retrieval_limit: int = 3,
     ) -> None:
         self._planner = planner
         self._reflector = reflector
         self._tools = tools
         self._retry_policy = retry_policy or RetryPolicy()
         self._state_capacity = state_capacity
+        self._memory_store = memory_store
+        self._memory_retrieval_limit = memory_retrieval_limit
 
     async def run(
         self,
@@ -32,10 +37,17 @@ class AgentRuntime:
         goal: Goal,
         user_message: str,
         state: AgentState | None = None,
+        memory_namespace: str | None = None,
     ) -> AgentResult:
         observations: list[Observation] = []
         attempt = 1
         working_state = self._append_question(state or AgentState(), user_message)
+        if self._memory_store is not None and memory_namespace is not None:
+            working_state = await self._hydrate_state_from_memory(
+                working_state,
+                user_message=user_message,
+                memory_namespace=memory_namespace,
+            )
 
         while True:
             observations.append(Observation(event="attempt_started", data={"attempt": attempt}))
@@ -164,11 +176,18 @@ class AgentRuntime:
             )
             final_message = str(reflection["final_message"])
             if reflection.get("status") == "success":
+                final_state = self._finalize_state(working_state, final_message)
+                await self._persist_memory(
+                    final_state,
+                    user_message=user_message,
+                    final_message=final_message,
+                    memory_namespace=memory_namespace,
+                )
                 return AgentResult(
                     final_message=final_message,
                     observations=observations,
                     reflection=reflection,
-                    state=self._finalize_state(working_state, final_message),
+                    state=final_state,
                 )
 
             if not self._retry_policy.allows_retry(
@@ -233,6 +252,7 @@ class AgentRuntime:
         return AgentState(
             recent_questions=(state.recent_questions + [user_message])[-self._state_capacity :],
             recent_tool_results=list(state.recent_tool_results),
+            memory_hits=list(state.memory_hits),
             last_answer=state.last_answer,
             last_tool_name=state.last_tool_name,
             last_tool_input=state.last_tool_input,
@@ -262,6 +282,7 @@ class AgentRuntime:
         return AgentState(
             recent_questions=list(state.recent_questions),
             recent_tool_results=snapshots[-self._state_capacity :],
+            memory_hits=list(state.memory_hits),
             last_answer=state.last_answer,
             last_tool_name=tool_name,
             last_tool_input=tool_input,
@@ -273,9 +294,63 @@ class AgentRuntime:
         return AgentState(
             recent_questions=list(state.recent_questions),
             recent_tool_results=list(state.recent_tool_results),
+            memory_hits=list(state.memory_hits),
             last_answer=final_message,
             last_tool_name=state.last_tool_name,
             last_tool_input=state.last_tool_input,
             last_value=state.last_value,
             preferences=dict(state.preferences),
+        )
+
+    async def _hydrate_state_from_memory(
+        self,
+        state: AgentState,
+        *,
+        user_message: str,
+        memory_namespace: str,
+    ) -> AgentState:
+        preferences = await self._memory_store.load_preferences(namespace=memory_namespace)
+        memory_hits = await self._memory_store.search_records(
+            namespace=memory_namespace,
+            query=user_message,
+            limit=self._memory_retrieval_limit,
+        )
+        merged_preferences = dict(preferences)
+        merged_preferences.update(state.preferences)
+        return AgentState(
+            recent_questions=list(state.recent_questions),
+            recent_tool_results=list(state.recent_tool_results),
+            memory_hits=memory_hits,
+            last_answer=state.last_answer,
+            last_tool_name=state.last_tool_name,
+            last_tool_input=state.last_tool_input,
+            last_value=state.last_value,
+            preferences=merged_preferences,
+        )
+
+    async def _persist_memory(
+        self,
+        state: AgentState,
+        *,
+        user_message: str,
+        final_message: str,
+        memory_namespace: str | None,
+    ) -> None:
+        if self._memory_store is None or memory_namespace is None:
+            return
+        for key, value in state.preferences.items():
+            await self._memory_store.save_preference(
+                namespace=memory_namespace,
+                key=key,
+                value=value,
+            )
+        if state.last_tool_name is None or state.last_tool_input is None:
+            return
+        await self._memory_store.save_example(
+            namespace=memory_namespace,
+            question=user_message,
+            final_answer=final_message,
+            tool_name=state.last_tool_name,
+            tool_input=state.last_tool_input,
+            value=state.last_value,
         )

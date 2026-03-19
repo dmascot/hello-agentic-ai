@@ -509,6 +509,7 @@ Explicit choices:
 - validate planner output with `pydantic` models before converting to domain steps
 - keep ReAct structured with explicit `thought`, `tool`, `retrieve`, and `finish` step shapes
 - use a deterministic fallback planner whenever schema validation or provider execution fails
+- use prompt files as the initial source of truth, but keep prompt loading swappable so prompts can later come from another source such as a database-backed prompt store without changing planner or explainer responsibilities
 
 Acceptance criteria:
 - malformed LLM plans fall back safely to deterministic planning
@@ -850,6 +851,7 @@ Deliverables:
 
 Explicit choices:
 - start long-term memory with `SQLite`, not `JSONL`, so queryability and migration are realistic
+- keep the storage boundary behind `MemoryStore` so `SQLite` can be used in development and another backend such as `PostgreSQL` can be introduced later without application-layer refactors
 - define a typed `MemoryRecord` schema for persisted entries
 - persist solved problem summaries, user preferences, and reusable examples
 - keep memory retrieval lexical or metadata-based first; semantic search belongs in the RAG phase
@@ -1037,6 +1039,59 @@ Definition of done:
 - evaluation and benchmark commands run as part of the engineering workflow
 - operational behavior is documented well enough for another engineer to run and debug the system
 
+## Phase 13: Deterministic Equation Solving
+
+Objective:
+Support solving simple equations and small linear systems without handing correctness to the LLM.
+
+Scope:
+- add an equation-solving capability for deterministic algebra
+- support single-variable equations first
+- support small linear systems such as two equations in two variables
+- format solutions as variable bindings rather than scalar-only outputs
+
+Examples:
+- `solve x + 2 = 5`
+- `solve 2x - 3 = 7`
+- `a + b = 2 and a - b = 3`
+- `find a and b`
+
+Production concerns:
+- parsing ambiguity
+- deterministic validation of supported equation forms
+- clear failure messages for unsupported or underdetermined systems
+- stable output shape for variable assignments
+
+Deliverables:
+- `EquationTool` or equivalent deterministic algebra tool
+- planner routing for equation-style requests
+- reflector formatting for solved variable assignments
+- tests for one-variable and two-variable linear systems
+
+Explicit choices:
+- keep equation solving separate from `math.expression`
+- treat equation solving as a distinct deterministic capability with its own schema
+- start with bounded linear forms rather than a full symbolic CAS
+- return structured bindings such as `{ "a": 2.5, "b": -0.5 }`
+
+Acceptance criteria:
+- supported equation forms are solved deterministically
+- unsupported equation forms fail predictably
+- planner routes equation requests without confusing them with arithmetic evaluation
+- tests cover valid systems, inconsistent systems, and ambiguous inputs
+
+Delivery checklist:
+- define the equation tool contract
+- implement bounded equation parsing and solving
+- add planner support for equation-style requests
+- add reflector formatting for variable bindings
+- document supported equation classes and limitations
+
+Definition of done:
+- simple deterministic equation solving works for supported inputs
+- the capability is isolated behind its own tool boundary
+- tests prove correctness for supported systems and predictable failure for unsupported ones
+
 ## Cross-Cutting Design Decisions
 
 These should be decided early and then kept stable.
@@ -1094,6 +1149,7 @@ This order keeps the project coherent and teachable.
 10. Phase 10
 11. Phase 11
 12. Phase 12
+13. Phase 13
 
 Do not introduce memory before the runtime loop is stable.
 Do not introduce RAG before the LLM planner is safe.

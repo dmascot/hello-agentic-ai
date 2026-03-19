@@ -10,8 +10,15 @@ def test_main_is_importable() -> None:
 
 
 class StubRuntime:
-    async def run(self, *, goal, user_message: str, state: AgentState | None = None) -> AgentResult:
-        del goal, user_message, state
+    async def run(
+        self,
+        *,
+        goal,
+        user_message: str,
+        state: AgentState | None = None,
+        memory_namespace: str | None = None,
+    ) -> AgentResult:
+        del goal, user_message, state, memory_namespace
         return AgentResult(
             final_message="4",
             reflection={"status": "success", "final_message": "4", "value": 4},
@@ -51,6 +58,9 @@ def test_main_prints_answer_and_explanation(monkeypatch, capsys) -> None:
             "log_level": "INFO",
             "max_retries": 1,
             "session_memory_size": 4,
+            "memory_backend": "none",
+            "memory_retrieval_limit": 3,
+            "memory_namespace": "default",
             "llm_provider": "ollama",
             "llm_debug": False,
         },
@@ -68,6 +78,7 @@ def test_main_prints_answer_and_explanation(monkeypatch, capsys) -> None:
     monkeypatch.setattr("infra.main.VectorTool", lambda: object())
     monkeypatch.setattr("infra.main.build_planner", lambda settings: object())
     monkeypatch.setattr("infra.main.build_explainer", lambda settings: StubExplainer())
+    monkeypatch.setattr("infra.main.build_memory_store", lambda settings: None)
     monkeypatch.setattr("infra.main.MathResultReflector", lambda: object())
     monkeypatch.setattr("infra.main.RetryPolicy", lambda max_retries: object())
     monkeypatch.setattr("infra.main.AgentRuntime", lambda **kwargs: StubRuntime())
@@ -90,8 +101,9 @@ def test_main_session_mode_reuses_state(monkeypatch, capsys) -> None:
             goal,
             user_message: str,
             state: AgentState | None = None,
+            memory_namespace: str | None = None,
         ) -> AgentResult:
-            del goal
+            del goal, memory_namespace
             seen_states.append(state)
             next_state = AgentState(last_answer=user_message)
             return AgentResult(
@@ -108,6 +120,9 @@ def test_main_session_mode_reuses_state(monkeypatch, capsys) -> None:
             "log_level": "INFO",
             "max_retries": 1,
             "session_memory_size": 4,
+            "memory_backend": "none",
+            "memory_retrieval_limit": 3,
+            "memory_namespace": "default",
             "llm_provider": "none",
             "llm_debug": False,
         },
@@ -125,6 +140,7 @@ def test_main_session_mode_reuses_state(monkeypatch, capsys) -> None:
     monkeypatch.setattr("infra.main.VectorTool", lambda: object())
     monkeypatch.setattr("infra.main.build_planner", lambda settings: object())
     monkeypatch.setattr("infra.main.build_explainer", lambda settings: None)
+    monkeypatch.setattr("infra.main.build_memory_store", lambda settings: None)
     monkeypatch.setattr("infra.main.MathResultReflector", lambda: object())
     monkeypatch.setattr("infra.main.RetryPolicy", lambda max_retries: object())
     monkeypatch.setattr("infra.main.AgentRuntime", lambda **kwargs: SessionRuntime())

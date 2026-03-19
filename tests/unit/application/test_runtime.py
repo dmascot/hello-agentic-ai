@@ -586,3 +586,40 @@ def test_runtime_passes_state_to_planner_and_reflector() -> None:
     assert seen_state["planner"].preferences["angle_mode"] == "radians"
     assert seen_state["reflector"] is not None
     assert result.state.last_answer == "4"
+
+
+def test_runtime_loads_and_persists_long_term_memory_across_runs(tmp_path) -> None:
+    from adapters.memory.sqlite import SQLiteMemoryStore
+
+    class TrigToolExecutor:
+        async def run(self, tool_name, tool_input):
+            assert tool_name == TRIG_TOOL_NAME
+            return ToolResult(ok=True, data={"value": tool_input["value"]})
+
+    store = SQLiteMemoryStore(database_path=str(tmp_path / "memory.sqlite3"))
+    runtime = AgentRuntime(
+        planner=MathPlanner(),
+        reflector=MathResultReflector(),
+        tools=TrigToolExecutor(),
+        memory_store=store,
+        memory_retrieval_limit=3,
+    )
+
+    first = asyncio.run(
+        runtime.run(
+            goal=Goal(description="solve trig", success_criteria="return the result"),
+            user_message="sin(90 radians)",
+            memory_namespace="alice",
+        )
+    )
+    second = asyncio.run(
+        runtime.run(
+            goal=Goal(description="solve trig", success_criteria="return the result"),
+            user_message="sin(90)",
+            memory_namespace="alice",
+        )
+    )
+
+    assert first.final_message == "90"
+    assert second.state.preferences["angle_mode"] == "radians"
+    assert second.state.memory_hits
