@@ -180,6 +180,23 @@ def test_runtime_returns_validation_error_for_bad_vector_shape() -> None:
     assert result.final_message == "Vector dimensions must match."
 
 
+def test_runtime_executes_multi_step_vector_composition_end_to_end() -> None:
+    runtime = build_runtime()
+
+    result = asyncio.run(
+        runtime.run(
+            goal=Goal(
+                description="solve math",
+                success_criteria="return the result",
+            ),
+            user_message="normalize vector [7, 9, 19] then scale it by 2",
+        )
+    )
+
+    assert result.reflection["status"] == "success"
+    assert result.final_message == "[0.631811, 0.812329, 1.71492]"
+
+
 def test_runtime_returns_stable_error_for_unsupported_request() -> None:
     runtime = build_runtime()
 

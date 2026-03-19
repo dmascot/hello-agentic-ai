@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from string import Template
 from typing import Any, Literal
@@ -228,37 +229,49 @@ class LLMPlanner:
         llm_tool_steps = [step for step in plan.steps if step.kind == "tool"]
         fallback_tool_steps = [step for step in fallback_plan.steps if step.kind == "tool"]
 
-        if len(llm_tool_steps) != 1:
-            raise ValueError("LLM plan must contain exactly one executable tool step.")
-        if len(fallback_tool_steps) > 1:
-            raise ValueError("Fallback planner produced an unsupported multi-tool plan.")
+        if not llm_tool_steps:
+            raise ValueError("LLM plan must include at least one tool step.")
 
-        llm_tool_step = llm_tool_steps[0]
-        llm_tool_call = llm_tool_step.tool_call
-        fallback_tool_call = fallback_tool_steps[0].tool_call if fallback_tool_steps else None
-        if llm_tool_call is None:
-            raise ValueError("Tool step is missing a tool call.")
-        llm_tool_call = self._normalize_tool_call(llm_tool_call)
-        if fallback_tool_call is not None:
+        normalized_steps = []
+        normalized_llm_tool_calls: list[ToolCall] = []
+        for step in plan.steps:
+            if step.kind != "tool":
+                normalized_steps.append(step)
+                continue
+            if step.tool_call is None:
+                raise ValueError("Tool step is missing a tool call.")
+            normalized_tool_call = self._normalize_tool_call(step.tool_call)
+            if not self._tool_input_is_compatible(
+                tool_name=normalized_tool_call.tool_name,
+                tool_input=normalized_tool_call.tool_input,
+                available_refs=len(normalized_llm_tool_calls),
+            ):
+                raise ValueError(
+                    "LLM selected a tool input shape that does not match the tool schema."
+                )
+            normalized_llm_tool_calls.append(normalized_tool_call)
+            normalized_steps.append(
+                PlanStep(
+                    kind=step.kind,
+                    rationale=step.rationale,
+                    tool_call=normalized_tool_call,
+                    final_message=step.final_message,
+                )
+            )
+
+        if fallback_tool_steps and len(fallback_tool_steps) != len(normalized_llm_tool_calls):
+            raise ValueError("LLM plan does not match deterministic step composition.")
+        for index, llm_tool_call in enumerate(normalized_llm_tool_calls):
+            if index >= len(fallback_tool_steps):
+                break
+            fallback_tool_call = fallback_tool_steps[index].tool_call
+            if fallback_tool_call is None:
+                raise ValueError("Fallback tool step is missing a tool call.")
             if not self._tool_route_is_compatible(
                 llm_tool_name=llm_tool_call.tool_name,
                 fallback_tool_name=fallback_tool_call.tool_name,
             ):
                 raise ValueError("LLM selected a tool that does not match deterministic routing.")
-        if not self._tool_input_is_compatible(
-            tool_name=llm_tool_call.tool_name,
-            tool_input=llm_tool_call.tool_input,
-        ):
-            raise ValueError("LLM selected a tool input shape that does not match the tool schema.")
-        normalized_steps = [
-            PlanStep(
-                kind=step.kind,
-                rationale=step.rationale,
-                tool_call=llm_tool_call if step is llm_tool_step else step.tool_call,
-                final_message=step.final_message,
-            )
-            for step in plan.steps
-        ]
         return Plan(steps=normalized_steps)
 
     def _tool_route_is_compatible(self, *, llm_tool_name: str, fallback_tool_name: str) -> bool:
@@ -299,7 +312,13 @@ class LLMPlanner:
             tool_input["vectors"] = [vector]
         return ToolCall(tool_name=tool_call.tool_name, tool_input=tool_input)
 
-    def _tool_input_is_compatible(self, *, tool_name: str, tool_input: dict[str, Any]) -> bool:
+    def _tool_input_is_compatible(
+        self,
+        *,
+        tool_name: str,
+        tool_input: dict[str, Any],
+        available_refs: int,
+    ) -> bool:
         if tool_name in {ARITHMETIC_TOOL_NAME, EXPRESSION_TOOL_NAME}:
             return set(tool_input) == {"expression"} and isinstance(
                 tool_input.get("expression"), str
@@ -315,5 +334,44 @@ class LLMPlanner:
             allowed_keys = {"operation", "vectors", "scalar"}
             return set(tool_input).issubset(allowed_keys) and isinstance(
                 tool_input.get("operation"), str
-            ) and isinstance(tool_input.get("vectors"), list)
+            ) and self._vector_input_is_compatible(
+                tool_input,
+                available_refs=available_refs,
+            )
         return False
+
+    def _vector_input_is_compatible(
+        self,
+        tool_input: dict[str, Any],
+        *,
+        available_refs: int,
+    ) -> bool:
+        vectors = tool_input.get("vectors")
+        if not isinstance(vectors, list):
+            return False
+        if not all(
+            self._is_numeric_vector(vector) or self._is_valid_reference(vector, available_refs)
+            for vector in vectors
+        ):
+            return False
+        scalar = tool_input.get("scalar")
+        return scalar is None or isinstance(scalar, int | float) or self._is_valid_reference(
+            scalar,
+            available_refs,
+        )
+
+    def _is_numeric_vector(self, value: object) -> bool:
+        return isinstance(value, list) and all(
+            isinstance(item, int | float) and not isinstance(item, bool) for item in value
+        )
+
+    def _is_valid_reference(self, value: object, available_refs: int) -> bool:
+        if not isinstance(value, dict) or set(value) != {"$ref"}:
+            return False
+        reference = value["$ref"]
+        if not isinstance(reference, str):
+            return False
+        match = re.fullmatch(r"step(?P<index>\d+)\.value", reference)
+        if match is None:
+            return False
+        return int(match.group("index")) < available_refs

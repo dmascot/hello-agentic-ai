@@ -462,3 +462,106 @@ def test_llm_planner_allows_valid_tool_plan_when_fallback_is_unsupported_finish_
     assert plan.steps[0].tool_call is not None
     assert plan.steps[0].tool_call.tool_name == EXPRESSION_TOOL_NAME
     assert planner.planning_metadata()["fallback"] is False
+
+
+def test_llm_planner_accepts_bounded_multi_step_plan_with_intermediate_reference() -> None:
+    planner = LLMPlanner(
+        router=StaticLLMRouter(
+            default_client=StubLLMClient(
+                """
+                {
+                  "steps": [
+                    {
+                      "kind": "tool",
+                      "tool_name": "math.vector",
+                      "tool_input": {"operation": "normalize", "vector": [7, 9, 19]}
+                    },
+                    {
+                      "kind": "tool",
+                      "tool_name": "math.vector",
+                      "tool_input": {
+                        "operation": "multiply_scalar",
+                        "vectors": [{"$ref": "step0.value"}],
+                        "scalar": 2
+                      }
+                    }
+                  ]
+                }
+                """
+            )
+        ),
+        fallback_planner=MathPlanner(),
+        allowlisted_tools=(
+            ARITHMETIC_TOOL_NAME,
+            EXPRESSION_TOOL_NAME,
+            TRIG_TOOL_NAME,
+            "math.vector",
+        ),
+        max_steps=4,
+    )
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve", success_criteria="be correct"),
+            "normalize vector [7, 9, 19] then scale it by 2",
+            [],
+        )
+    )
+
+    assert [step.kind for step in plan.steps] == ["tool", "tool"]
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_input == {
+        "operation": "normalize",
+        "vectors": [[7, 9, 19]],
+    }
+    assert plan.steps[1].tool_call is not None
+    assert plan.steps[1].tool_call.tool_input == {
+        "operation": "scalar_mul",
+        "vectors": [{"$ref": "step0.value"}],
+        "scalar": 2,
+    }
+    assert planner.planning_metadata()["fallback"] is False
+
+
+def test_llm_planner_rejects_forward_intermediate_reference() -> None:
+    planner = LLMPlanner(
+        router=StaticLLMRouter(
+            default_client=StubLLMClient(
+                """
+                {
+                  "steps": [
+                    {
+                      "kind": "tool",
+                      "tool_name": "math.vector",
+                      "tool_input": {
+                        "operation": "scalar_mul",
+                        "vectors": [{"$ref": "step1.value"}],
+                        "scalar": 2
+                      }
+                    }
+                  ]
+                }
+                """
+            )
+        ),
+        fallback_planner=MathPlanner(),
+        allowlisted_tools=(
+            ARITHMETIC_TOOL_NAME,
+            EXPRESSION_TOOL_NAME,
+            TRIG_TOOL_NAME,
+            "math.vector",
+        ),
+        max_steps=4,
+    )
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve", success_criteria="be correct"),
+            "normalize vector [7, 9, 19] then scale it by 2",
+            [],
+        )
+    )
+
+    assert planner.planning_metadata()["fallback"] is True
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == "math.vector"

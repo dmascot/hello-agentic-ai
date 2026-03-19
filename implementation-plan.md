@@ -581,6 +581,11 @@ Delivery checklist:
 - add deterministic and LLM-path tests for chained workflows
 - document supported composition patterns and limits
 
+Known limitations for this phase:
+- mixed scalar/vector broadcast semantics are intentionally out of scope
+- cross-domain chained workflows remain narrower than same-domain deterministic chaining
+- prompt improvements can improve decomposition quality, but they do not replace missing composition semantics
+
 Definition of done:
 - multi-step tool workflows are supported through explicit validated state passing
 - chained execution is observable and bounded

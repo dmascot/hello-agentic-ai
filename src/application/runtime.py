@@ -1,3 +1,5 @@
+import re
+
 from application.policies.retry import RetryPolicy
 from application.ports.planner import Planner
 from application.ports.reflector import Reflector
@@ -28,6 +30,7 @@ class AgentRuntime:
         while True:
             observations.append(Observation(event="attempt_started", data={"attempt": attempt}))
             attempt_observations: list[Observation] = []
+            tool_results_in_attempt: list[Observation] = []
             plan = await self._planner.create_plan(goal, user_message, observations)
             planning_metadata = getattr(self._planner, "planning_metadata", None)
             if callable(planning_metadata):
@@ -62,17 +65,36 @@ class AgentRuntime:
                         observations.append(planner_observation)
                         attempt_observations.append(planner_observation)
                         break
+                    try:
+                        resolved_tool_input = self._resolve_tool_input(
+                            step.tool_call.tool_input,
+                            tool_results_in_attempt,
+                        )
+                    except ValueError as exc:
+                        planner_observation = Observation(
+                            event="planner_error",
+                            data={
+                                "attempt": attempt,
+                                "category": "planner_error",
+                                "code": "invalid_intermediate_reference",
+                                "error": str(exc),
+                            },
+                        )
+                        observations.append(planner_observation)
+                        attempt_observations.append(planner_observation)
+                        break
 
                     result = await self._tools.run(
                         step.tool_call.tool_name,
-                        step.tool_call.tool_input,
+                        resolved_tool_input,
                     )
                     tool_observation = Observation(
                         event="tool_result",
                         data={
                             "attempt": attempt,
                             "tool_name": step.tool_call.tool_name,
-                            "tool_input": step.tool_call.tool_input,
+                            "tool_input": resolved_tool_input,
+                            "planned_tool_input": step.tool_call.tool_input,
                             "ok": result.ok,
                             "value": result.data.get("value"),
                             "error": result.error,
@@ -84,6 +106,9 @@ class AgentRuntime:
                     )
                     observations.append(tool_observation)
                     attempt_observations.append(tool_observation)
+                    tool_results_in_attempt.append(tool_observation)
+                    if not result.ok:
+                        break
                     continue
 
                 if step.kind == "finish":
@@ -139,3 +164,38 @@ class AgentRuntime:
                 )
             )
             attempt += 1
+
+    def _resolve_tool_input(
+        self,
+        tool_input: dict,
+        tool_results_in_attempt: list[Observation],
+    ) -> dict:
+        resolved = self._resolve_value(tool_input, tool_results_in_attempt)
+        if not isinstance(resolved, dict):
+            raise ValueError("Resolved tool input must remain an object.")
+        return resolved
+
+    def _resolve_value(self, value: object, tool_results_in_attempt: list[Observation]) -> object:
+        if isinstance(value, dict):
+            if set(value) == {"$ref"} and isinstance(value["$ref"], str):
+                return self._resolve_reference(value["$ref"], tool_results_in_attempt)
+            return {
+                key: self._resolve_value(item, tool_results_in_attempt)
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [self._resolve_value(item, tool_results_in_attempt) for item in value]
+        return value
+
+    def _resolve_reference(
+        self,
+        reference: str,
+        tool_results_in_attempt: list[Observation],
+    ) -> object:
+        match = re.fullmatch(r"step(?P<index>\d+)\.value", reference)
+        if match is None:
+            raise ValueError("Intermediate reference must look like `step0.value`.")
+        index = int(match.group("index"))
+        if index >= len(tool_results_in_attempt):
+            raise ValueError(f"Intermediate reference `{reference}` is not available yet.")
+        return tool_results_in_attempt[index].data.get("value")

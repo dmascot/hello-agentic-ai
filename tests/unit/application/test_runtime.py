@@ -155,6 +155,107 @@ def test_runtime_executes_llm_plan_with_normalized_symbolic_trig_input() -> None
     assert result.final_message == "1"
 
 
+def test_runtime_resolves_intermediate_references_across_tool_steps() -> None:
+    class MultiStepPlanner:
+        async def create_plan(self, goal, user_message, history):
+            del goal
+            del user_message
+            del history
+            from domain.plan import Plan, PlanStep, ToolCall
+
+            return Plan(
+                steps=[
+                    PlanStep(
+                        kind="tool",
+                        tool_call=ToolCall(
+                            tool_name="math.vector",
+                            tool_input={"operation": "normalize", "vectors": [[3, 4]]},
+                        ),
+                    ),
+                    PlanStep(
+                        kind="tool",
+                        tool_call=ToolCall(
+                            tool_name="math.vector",
+                            tool_input={
+                                "operation": "scalar_mul",
+                                "vectors": [{"$ref": "step0.value"}],
+                                "scalar": 2,
+                            },
+                        ),
+                    ),
+                    PlanStep(kind="finish"),
+                ]
+            )
+
+    class MultiStepToolExecutor:
+        async def run(self, tool_name, tool_input):
+            assert tool_name == "math.vector"
+            if tool_input["operation"] == "normalize":
+                return ToolResult(ok=True, data={"value": [0.6, 0.8], "value_kind": "vector"})
+            assert tool_input == {
+                "operation": "scalar_mul",
+                "vectors": [[0.6, 0.8]],
+                "scalar": 2,
+            }
+            return ToolResult(ok=True, data={"value": [1.2, 1.6], "value_kind": "vector"})
+
+    runtime = AgentRuntime(
+        planner=MultiStepPlanner(),
+        reflector=MathResultReflector(),
+        tools=MultiStepToolExecutor(),
+    )
+
+    result = asyncio.run(
+        runtime.run(
+            goal=Goal(description="solve vector", success_criteria="return the result"),
+            user_message="normalize then scale",
+        )
+    )
+
+    assert result.final_message == "[1.2, 1.6]"
+
+
+def test_runtime_rejects_invalid_intermediate_reference() -> None:
+    class BadReferencePlanner:
+        async def create_plan(self, goal, user_message, history):
+            del goal
+            del user_message
+            del history
+            from domain.plan import Plan, PlanStep, ToolCall
+
+            return Plan(
+                steps=[
+                    PlanStep(
+                        kind="tool",
+                        tool_call=ToolCall(
+                            tool_name="math.vector",
+                            tool_input={
+                                "operation": "scalar_mul",
+                                "vectors": [{"$ref": "step1.value"}],
+                                "scalar": 2,
+                            },
+                        ),
+                    ),
+                    PlanStep(kind="finish"),
+                ]
+            )
+
+    runtime = AgentRuntime(
+        planner=BadReferencePlanner(),
+        reflector=MathResultReflector(),
+        tools=ToolExecutorFake(),
+    )
+
+    result = asyncio.run(
+        runtime.run(
+            goal=Goal(description="solve vector", success_criteria="return the result"),
+            user_message="bad reference",
+        )
+    )
+
+    assert result.reflection["code"] == "invalid_intermediate_reference"
+
+
 def test_runtime_prefers_reflection_message_over_finish_placeholder_on_success() -> None:
     class PlannerWithPlaceholderFinish:
         async def create_plan(self, goal, user_message, history):

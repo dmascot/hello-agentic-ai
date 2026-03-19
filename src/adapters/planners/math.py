@@ -29,6 +29,12 @@ NORMALIZE_VECTOR_PATTERN = re.compile(
     r"^(?P<operation>normalize|norm)\s+vector\b(?P<body>.*)$",
     re.IGNORECASE,
 )
+NORMALIZE_THEN_SCALE_PATTERN = re.compile(
+    r"^(?P<operation>normalize|norm)\s+vector\s+(?P<vector>\[[^\]]+\])\s+"
+    r"(?:then|than)\s+(?:scale|scalar\s+multiply|scalar_mul)\s+(?:it\s+)?by\s+"
+    r"(?P<scalar>[-+]?\d+(?:\.\d+)?)$",
+    re.IGNORECASE,
+)
 
 
 class MathPlanner:
@@ -48,6 +54,10 @@ class MathPlanner:
             return self._unsupported_plan("Request must not be empty.")
 
         retry_rationale = self._retry_rationale(history)
+
+        composed_vector_plan = self._build_composed_vector_plan(message)
+        if composed_vector_plan is not None:
+            return composed_vector_plan
 
         trig_tool_call = self._build_standalone_trig_call(message)
         if trig_tool_call is not None:
@@ -130,6 +140,42 @@ class MathPlanner:
         return self._tool_plan(
             ToolCall(tool_name=VECTOR_TOOL_NAME, tool_input=tool_input),
             "Route the request to the vector tool after deterministic schema parsing.",
+        )
+
+    def _build_composed_vector_plan(self, message: str) -> Plan | None:
+        match = NORMALIZE_THEN_SCALE_PATTERN.fullmatch(message)
+        if match is None:
+            return None
+
+        vector = self._parse_vector(match.group("vector"))
+        scalar = float(match.group("scalar"))
+        return Plan(
+            steps=[
+                PlanStep(
+                    kind="tool",
+                    rationale="Normalize the input vector deterministically.",
+                    tool_call=ToolCall(
+                        tool_name=VECTOR_TOOL_NAME,
+                        tool_input={
+                            "operation": "normalize",
+                            "vectors": [vector],
+                        },
+                    ),
+                ),
+                PlanStep(
+                    kind="tool",
+                    rationale="Scale the normalized vector by the requested scalar.",
+                    tool_call=ToolCall(
+                        tool_name=VECTOR_TOOL_NAME,
+                        tool_input={
+                            "operation": "scalar_mul",
+                            "vectors": [{"$ref": "step0.value"}],
+                            "scalar": scalar,
+                        },
+                    ),
+                ),
+                PlanStep(kind="finish", rationale="Return the validated result to the user."),
+            ]
         )
 
     def _parse_vector_input(self, operation: str, body: str) -> dict:

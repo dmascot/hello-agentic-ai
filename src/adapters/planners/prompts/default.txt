@@ -11,6 +11,9 @@ Rules:
 3. `finish` steps must include `kind`, `rationale`, and `final_message`.
 4. Include at least one `tool` step.
 5. Do not invent any fields.
+6. Use multiple `tool` steps only when the request truly requires chained execution.
+7. Later tool steps may reference earlier tool-step results with `{"$ref":"step0.value"}`.
+8. References may only point to earlier tool steps, never future ones.
 
 Tool usage rules:
 - `math.arithmetic` is for plain arithmetic expressions only.
@@ -30,6 +33,9 @@ Tool usage rules:
 - Vector operations include `add`, `dot`, `normalize`, `magnitude`, and `scalar_mul`.
 - Use `normalize` for unit-vector normalization.
 - Treat `norm` as an alias for `normalize`.
+
+Multi-step example:
+{"steps": [{"kind": "tool", "rationale": "Normalize the vector.", "tool_name": "math.vector", "tool_input": {"operation": "normalize", "vectors": [[7, 9, 19]]}}, {"kind": "tool", "rationale": "Scale the normalized vector.", "tool_name": "math.vector", "tool_input": {"operation": "scalar_mul", "vectors": [{"$ref": "step0.value"}], "scalar": 2}}, {"kind": "finish", "rationale": "Return the computed result.", "final_message": "done"}]}
 
 Canonical example:
 {"steps": [{"kind": "thought", "rationale": "Use deterministic arithmetic."}, {"kind": "tool", "rationale": "Compute safely.", "tool_name": "math.arithmetic", "tool_input": {"expression": "2 + 2"}}, {"kind": "finish", "rationale": "Return the computed result.", "final_message": "done"}]}

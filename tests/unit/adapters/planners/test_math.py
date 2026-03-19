@@ -183,6 +183,31 @@ def test_math_planner_treats_norm_as_normalize_alias() -> None:
     }
 
 
+def test_math_planner_builds_multi_step_vector_composition() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "normalize vector [7, 9, 19] then scale it by 2",
+            [],
+        )
+    )
+
+    assert [step.kind for step in plan.steps] == ["tool", "tool", "finish"]
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_input == {
+        "operation": "normalize",
+        "vectors": [[7.0, 9.0, 19.0]],
+    }
+    assert plan.steps[1].tool_call is not None
+    assert plan.steps[1].tool_call.tool_input == {
+        "operation": "scalar_mul",
+        "vectors": [{"$ref": "step0.value"}],
+        "scalar": 2.0,
+    }
+
+
 def test_math_planner_routes_composed_math_expressions_to_arithmetic_tool() -> None:
     planner = MathPlanner()
 

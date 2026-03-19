@@ -15,6 +15,9 @@ Per-step rules:
 - `thought`: only `kind`, `rationale`
 - `tool`: only `kind`, `rationale`, `tool_name`, `tool_input`
 - `finish`: only `kind`, `rationale`, `final_message`
+- use multiple `tool` steps only when chaining is required
+- later tool steps may reference earlier tool-step results with `{"$ref":"step0.value"}`
+- references may only point to earlier tool steps
 
 Tool routing rules:
 - `math.vector` is only for explicit vector operations.
@@ -40,3 +43,4 @@ Examples:
 {"steps":[{"kind":"thought","rationale":"Use deterministic arithmetic."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.arithmetic","tool_input":{"expression":"2 + 2"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
 {"steps":[{"kind":"thought","rationale":"Use deterministic trig."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.trig","tool_input":{"function":"sin","value":90,"mode":"degrees"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
 {"steps":[{"kind":"thought","rationale":"Use deterministic expression evaluation."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.expression","tool_input":{"expression":"cos(pi/2) + sin(pi)"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
+{"steps":[{"kind":"tool","rationale":"Normalize the vector.","tool_name":"math.vector","tool_input":{"operation":"normalize","vectors":[[7,9,19]]}},{"kind":"tool","rationale":"Scale the normalized vector.","tool_name":"math.vector","tool_input":{"operation":"scalar_mul","vectors":[{"$ref":"step0.value"}],"scalar":2}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
