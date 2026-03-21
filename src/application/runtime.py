@@ -1,10 +1,13 @@
 import re
+import time
+import uuid
 
 from application.policies.retry import RetryPolicy
 from application.ports.memory_store import MemoryStore
 from application.ports.planner import Planner
 from application.ports.reflector import Reflector
 from application.ports.runtime import AgentResult
+from application.ports.telemetry import Telemetry
 from application.ports.tool_executor import ToolExecutor
 from domain.agent_state import AgentState, ToolSnapshot
 from domain.goal import Goal
@@ -22,6 +25,7 @@ class AgentRuntime:
         state_capacity: int = 4,
         memory_store: MemoryStore | None = None,
         memory_retrieval_limit: int = 3,
+        telemetry: Telemetry | None = None,
     ) -> None:
         self._planner = planner
         self._reflector = reflector
@@ -30,6 +34,7 @@ class AgentRuntime:
         self._state_capacity = state_capacity
         self._memory_store = memory_store
         self._memory_retrieval_limit = memory_retrieval_limit
+        self._telemetry = telemetry
 
     async def run(
         self,
@@ -39,6 +44,15 @@ class AgentRuntime:
         state: AgentState | None = None,
         memory_namespace: str | None = None,
     ) -> AgentResult:
+        run_id = str(uuid.uuid4())
+        started_at = time.perf_counter()
+        if self._telemetry is not None:
+            self._telemetry.bind_run(run_id=run_id)
+            self._telemetry.event(
+                "run_started",
+                status="started",
+                attempt=1,
+            )
         observations: list[Observation] = []
         attempt = 1
         working_state = self._append_question(state or AgentState(), user_message)
@@ -48,6 +62,12 @@ class AgentRuntime:
                 user_message=user_message,
                 memory_namespace=memory_namespace,
             )
+            if self._telemetry is not None and working_state.memory_hits:
+                self._telemetry.event(
+                    "memory_loaded",
+                    status="success",
+                    memory_hit_count=len(working_state.memory_hits),
+                )
 
         while True:
             observations.append(Observation(event="attempt_started", data={"attempt": attempt}))
@@ -66,6 +86,14 @@ class AgentRuntime:
                 planner_observation = Observation(event="planner_decision", data=metadata)
                 observations.append(planner_observation)
                 attempt_observations.append(planner_observation)
+                if self._telemetry is not None:
+                    self._telemetry.event(
+                        "planner_decision",
+                        attempt=attempt,
+                        status="fallback" if metadata.get("fallback") else "success",
+                        planner=str(metadata.get("planner", "unknown")),
+                        fallback=bool(metadata.get("fallback", False)),
+                    )
             finish_message: str | None = None
 
             for step in plan.steps:
@@ -111,10 +139,12 @@ class AgentRuntime:
                         attempt_observations.append(planner_observation)
                         break
 
+                    tool_started_at = time.perf_counter()
                     result = await self._tools.run(
                         step.tool_call.tool_name,
                         resolved_tool_input,
                     )
+                    tool_latency_ms = round((time.perf_counter() - tool_started_at) * 1000, 3)
                     tool_observation = Observation(
                         event="tool_result",
                         data={
@@ -134,6 +164,14 @@ class AgentRuntime:
                     observations.append(tool_observation)
                     attempt_observations.append(tool_observation)
                     tool_results_in_attempt.append(tool_observation)
+                    if self._telemetry is not None:
+                        self._telemetry.event(
+                            "tool_result",
+                            attempt=attempt,
+                            tool=step.tool_call.tool_name,
+                            status="success" if result.ok else "error",
+                            latency_ms=tool_latency_ms,
+                        )
                     if result.ok:
                         working_state = self._record_tool_result(
                             working_state,
@@ -183,6 +221,11 @@ class AgentRuntime:
                     final_message=final_message,
                     memory_namespace=memory_namespace,
                 )
+                self._emit_run_finished(
+                    attempt=attempt,
+                    status="success",
+                    started_at=started_at,
+                )
                 return AgentResult(
                     final_message=final_message,
                     observations=observations,
@@ -194,6 +237,11 @@ class AgentRuntime:
                 reason=reflection.get("reason"),
                 attempt=attempt,
             ):
+                self._emit_run_finished(
+                    attempt=attempt,
+                    status="error",
+                    started_at=started_at,
+                )
                 return AgentResult(
                     final_message=final_message,
                     observations=observations,
@@ -211,7 +259,24 @@ class AgentRuntime:
                     },
                 )
             )
+            if self._telemetry is not None:
+                self._telemetry.event(
+                    "retry_requested",
+                    attempt=attempt,
+                    status="retry",
+                    reason=reflection.get("reason"),
+                )
             attempt += 1
+
+    def _emit_run_finished(self, *, attempt: int, status: str, started_at: float) -> None:
+        if self._telemetry is None:
+            return
+        self._telemetry.event(
+            "run_finished",
+            attempt=attempt,
+            status=status,
+            latency_ms=round((time.perf_counter() - started_at) * 1000, 3),
+        )
 
     def _resolve_tool_input(
         self,

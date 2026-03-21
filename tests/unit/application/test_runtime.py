@@ -31,6 +31,18 @@ class ToolExecutorStub:
         raise NotImplementedError
 
 
+class TelemetryFake:
+    def __init__(self) -> None:
+        self.run_id: str | None = None
+        self.events: list[tuple[str, dict[str, object]]] = []
+
+    def bind_run(self, *, run_id: str) -> None:
+        self.run_id = run_id
+
+    def event(self, name: str, **fields: object) -> None:
+        self.events.append((name, fields))
+
+
 def test_runtime_can_be_constructed_with_port_compatible_dependencies() -> None:
     runtime = AgentRuntime(
         planner=PlannerStub(),
@@ -112,6 +124,33 @@ def test_runtime_executes_plan_and_returns_reflection_message() -> None:
     assert result.observations[1].data["tool_name"] == "math.arithmetic"
     assert result.observations[0].event == "attempt_started"
     assert result.observations[1].event == "tool_result"
+
+
+def test_runtime_emits_basic_telemetry_events() -> None:
+    telemetry = TelemetryFake()
+    runtime = AgentRuntime(
+        planner=PlannerFake(),
+        reflector=ReflectorFake(),
+        tools=ToolExecutorFake(),
+        telemetry=telemetry,
+    )
+
+    result = asyncio.run(
+        runtime.run(
+            goal=Goal(
+                description="solve arithmetic",
+                success_criteria="return the numeric result",
+            ),
+            user_message="2 + 2",
+        )
+    )
+
+    assert result.final_message == "4"
+    assert telemetry.run_id is not None
+    event_names = [name for name, _fields in telemetry.events]
+    assert "run_started" in event_names
+    assert "tool_result" in event_names
+    assert "run_finished" in event_names
 
 
 def test_runtime_executes_llm_plan_with_normalized_symbolic_trig_input() -> None:

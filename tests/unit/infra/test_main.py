@@ -3,6 +3,7 @@ from domain.agent_state import AgentState
 from domain.observation import Observation
 from infra.cli import CliArgs
 from infra.main import main
+from infra.runtime_factory import RuntimeComponents
 
 
 def test_main_is_importable() -> None:
@@ -71,22 +72,15 @@ def test_main_prints_answer_and_explanation(monkeypatch, capsys) -> None:
         "infra.main.parse_args",
         lambda: CliArgs(user_message="2 + 2", explain=True, session=False),
     )
-    monkeypatch.setattr("infra.main.ToolRegistry", lambda tools: object())
-    monkeypatch.setattr("infra.main.LocalToolExecutor", lambda registry: object())
-    monkeypatch.setattr("infra.main.ArithmeticTool", lambda: object())
-    monkeypatch.setattr("infra.main.ExpressionTool", lambda: object())
-    monkeypatch.setattr("infra.main.TrigTool", lambda: object())
-    monkeypatch.setattr("infra.main.VectorTool", lambda: object())
     monkeypatch.setattr(
-        "infra.main.build_planner",
-        lambda settings, extra_tool_names=(), extra_tool_contracts=None: object(),
+        "infra.main.build_runtime_components",
+        lambda settings, explain: RuntimeComponents(
+            runtime=StubRuntime(),
+            explainer=StubExplainer(),
+            memory_store=None,
+            telemetry=None,
+        ),
     )
-    monkeypatch.setattr("infra.main.build_explainer", lambda settings: StubExplainer())
-    monkeypatch.setattr("infra.main.build_memory_store", lambda settings: None)
-    monkeypatch.setattr("infra.main.build_mcp_client", lambda settings: None)
-    monkeypatch.setattr("infra.main.MathResultReflector", lambda: object())
-    monkeypatch.setattr("infra.main.RetryPolicy", lambda max_retries: object())
-    monkeypatch.setattr("infra.main.AgentRuntime", lambda **kwargs: StubRuntime())
 
     main()
 
@@ -138,22 +132,15 @@ def test_main_session_mode_reuses_state(monkeypatch, capsys) -> None:
         "infra.main.parse_args",
         lambda: CliArgs(user_message="first", explain=False, session=True),
     )
-    monkeypatch.setattr("infra.main.ToolRegistry", lambda tools: object())
-    monkeypatch.setattr("infra.main.LocalToolExecutor", lambda registry: object())
-    monkeypatch.setattr("infra.main.ArithmeticTool", lambda: object())
-    monkeypatch.setattr("infra.main.ExpressionTool", lambda: object())
-    monkeypatch.setattr("infra.main.TrigTool", lambda: object())
-    monkeypatch.setattr("infra.main.VectorTool", lambda: object())
     monkeypatch.setattr(
-        "infra.main.build_planner",
-        lambda settings, extra_tool_names=(), extra_tool_contracts=None: object(),
+        "infra.main.build_runtime_components",
+        lambda settings, explain: RuntimeComponents(
+            runtime=SessionRuntime(),
+            explainer=None,
+            memory_store=None,
+            telemetry=None,
+        ),
     )
-    monkeypatch.setattr("infra.main.build_explainer", lambda settings: None)
-    monkeypatch.setattr("infra.main.build_memory_store", lambda settings: None)
-    monkeypatch.setattr("infra.main.build_mcp_client", lambda settings: None)
-    monkeypatch.setattr("infra.main.MathResultReflector", lambda: object())
-    monkeypatch.setattr("infra.main.RetryPolicy", lambda max_retries: object())
-    monkeypatch.setattr("infra.main.AgentRuntime", lambda **kwargs: SessionRuntime())
 
     inputs = iter(["second", "quit"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))

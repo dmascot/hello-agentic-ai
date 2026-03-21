@@ -127,3 +127,51 @@ Current Phase 11 note:
 - the first backend is intentionally small
 - it exposes `mcp.math.square`
 - deterministic parsing does not yet route plain natural-language requests directly to MCP capabilities
+
+## API Usage
+
+Phase 12 adds a FastAPI app at:
+
+- `src/infra/api.py`
+
+Example local run:
+
+```bash
+uv run uvicorn infra.api:app --reload
+```
+
+Health check:
+
+```bash
+curl http://127.0.0.1:8000/health
+```
+
+Solve request:
+
+```bash
+curl -X POST http://127.0.0.1:8000/solve \
+  -H 'content-type: application/json' \
+  -d '{"user_message":"2 + 2","explain":false}'
+```
+
+Debug solve request with internal execution details:
+
+```bash
+curl -X POST 'http://127.0.0.1:8000/solve?debug=true' \
+  -H 'content-type: application/json' \
+  -d '{"user_message":"2 + 2","explain":false}'
+```
+
+Metrics:
+
+```bash
+curl http://127.0.0.1:8000/metrics
+```
+
+Relevant settings:
+
+```bash
+export MATH_TUTOR_TELEMETRY_BACKEND=default
+export MATH_TUTOR_API_HOST=127.0.0.1
+export MATH_TUTOR_API_PORT=8000
+```
