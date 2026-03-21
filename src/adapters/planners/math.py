@@ -9,12 +9,14 @@ from domain.observation import Observation
 from domain.plan import Plan, PlanStep, ToolCall
 from domain.tool_names import (
     ARITHMETIC_TOOL_NAME,
+    EQUATION_TOOL_NAME,
     EXPRESSION_TOOL_NAME,
     TRIG_TOOL_NAME,
     VECTOR_TOOL_NAME,
 )
 
 ARITHMETIC_PATTERN = re.compile(r"^[\d\s+\-*/().]+$")
+EQUATION_PATTERN = re.compile(r"=.*[A-Za-z]|[A-Za-z].*=")
 COMPOSED_MATH_PATTERN = re.compile(r"\b(sin|cos|tan|sec|csc|cot)\s*\(", re.IGNORECASE)
 TRIG_CALL_PATTERNS = (
     re.compile(
@@ -94,6 +96,10 @@ class MathPlanner:
         if vector_plan is not None:
             return vector_plan
 
+        equation_plan = self._build_equation_plan(message)
+        if equation_plan is not None:
+            return equation_plan
+
         if COMPOSED_MATH_PATTERN.search(message):
             return self._tool_plan(
                 ToolCall(tool_name=EXPRESSION_TOOL_NAME, tool_input={"expression": message}),
@@ -148,6 +154,14 @@ class MathPlanner:
                 },
             )
         return None
+
+    def _build_equation_plan(self, message: str) -> Plan | None:
+        if "=" not in message or not EQUATION_PATTERN.search(message):
+            return None
+        return self._tool_plan(
+            ToolCall(tool_name=EQUATION_TOOL_NAME, tool_input={"query": message}),
+            "Route the request to the deterministic equation solver.",
+        )
 
     def _build_follow_up_plan(self, message: str, state: AgentState | None) -> Plan | None:
         if state is None:

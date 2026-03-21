@@ -71,6 +71,14 @@ class MathResultReflector:
                 "final_message": self._format_vector(value),
             }
 
+        if self._is_bindings(value):
+            return {
+                "status": "success",
+                "value": value,
+                "retryable": False,
+                "final_message": self._format_bindings(value),
+            }
+
         return {
             "status": "error",
             "category": "internal_error",
@@ -96,3 +104,18 @@ class MathResultReflector:
     def _format_vector(self, value: list[float]) -> str:
         formatted_items = [self._format_scalar(item) for item in value]
         return "[" + ", ".join(formatted_items) + "]"
+
+    def _is_bindings(self, value: object) -> bool:
+        return isinstance(value, dict) and all(
+            isinstance(key, str)
+            and isinstance(item, int | float)
+            and not isinstance(item, bool)
+            for key, item in value.items()
+        )
+
+    def _format_bindings(self, value: dict[str, float]) -> str:
+        parts = [
+            f"{name} = {self._format_scalar(binding)}"
+            for name, binding in sorted(value.items())
+        ]
+        return ", ".join(parts)

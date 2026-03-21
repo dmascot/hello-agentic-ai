@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from adapters.reflectors.math_result import MathResultReflector
 from adapters.tools.arithmetic import ArithmeticTool
+from adapters.tools.equation import EquationTool
 from adapters.tools.executor import LocalToolExecutor
 from adapters.tools.expression import ExpressionTool
 from adapters.tools.mcp_proxy import MCPToolProxy
@@ -41,7 +42,7 @@ async def build_runtime_components_async(
             for capability in capabilities
         ]
     tool_registry = ToolRegistry(
-        [ArithmeticTool(), ExpressionTool(), TrigTool(), VectorTool(), *mcp_tools]
+        [ArithmeticTool(), EquationTool(), ExpressionTool(), TrigTool(), VectorTool(), *mcp_tools]
     )
     tool_executor = LocalToolExecutor(
         tool_registry,

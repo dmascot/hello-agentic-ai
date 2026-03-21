@@ -8,7 +8,12 @@ from domain.goal import Goal
 from domain.observation import Observation
 from domain.plan import Plan
 from domain.tool import ToolContract
-from domain.tool_names import ARITHMETIC_TOOL_NAME, EXPRESSION_TOOL_NAME, TRIG_TOOL_NAME
+from domain.tool_names import (
+    ARITHMETIC_TOOL_NAME,
+    EQUATION_TOOL_NAME,
+    EXPRESSION_TOOL_NAME,
+    TRIG_TOOL_NAME,
+)
 
 
 class StubLLMClient:
@@ -75,6 +80,41 @@ def test_llm_planner_converts_valid_structured_plan() -> None:
     assert planner.planning_metadata()["fallback"] is False
     assert planner.planning_metadata()["validated_plan"]
     assert planner.planning_metadata()["raw_response"]
+
+
+def test_llm_planner_accepts_equation_tool_plan() -> None:
+    planner = LLMPlanner(
+        router=StaticLLMRouter(
+            default_client=StubLLMClient(
+                """
+                {
+                  "steps": [
+                    {
+                      "kind": "tool",
+                      "tool_name": "math.equation",
+                      "tool_input": {"query": "solve x + 2 = 5"}
+                    }
+                  ]
+                }
+                """
+            )
+        ),
+        fallback_planner=MathPlanner(),
+        allowlisted_tools=(ARITHMETIC_TOOL_NAME, EQUATION_TOOL_NAME),
+        max_steps=4,
+    )
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve", success_criteria="be correct"),
+            "solve x + 2 = 5",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == EQUATION_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {"query": "solve x + 2 = 5"}
 
 
 def test_llm_planner_falls_back_on_malformed_json() -> None:

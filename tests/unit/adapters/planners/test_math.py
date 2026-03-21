@@ -5,6 +5,7 @@ from domain.agent_state import AgentState
 from domain.goal import Goal
 from domain.tool_names import (
     ARITHMETIC_TOOL_NAME,
+    EQUATION_TOOL_NAME,
     EXPRESSION_TOOL_NAME,
     TRIG_TOOL_NAME,
     VECTOR_TOOL_NAME,
@@ -144,6 +145,22 @@ def test_math_planner_routes_vector_requests() -> None:
         "operation": "dot",
         "vectors": [[1.0, 2.0], [3.0, 4.0]],
     }
+
+
+def test_math_planner_routes_equation_requests() -> None:
+    planner = MathPlanner()
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve math", success_criteria="return the result"),
+            "solve x + 2 = 5",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == EQUATION_TOOL_NAME
+    assert plan.steps[0].tool_call.tool_input == {"query": "solve x + 2 = 5"}
 
 
 def test_math_planner_routes_vector_normalize_requests() -> None:

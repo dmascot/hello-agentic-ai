@@ -27,6 +27,13 @@ Single turn:
 uv run python -m infra.main "2 + 2"
 ```
 
+Equation solving examples:
+
+```bash
+uv run python -m infra.main "solve x + 2 = 5"
+uv run python -m infra.main "a + b = 2 and a - b = 3"
+```
+
 Single turn with explanation:
 
 ```bash

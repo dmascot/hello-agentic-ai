@@ -41,6 +41,24 @@ def test_math_result_reflector_formats_vector_results() -> None:
     }
 
 
+def test_math_result_reflector_formats_binding_results() -> None:
+    reflector = MathResultReflector()
+
+    reflection = asyncio.run(
+        reflector.reflect(
+            Goal(description="solve math", success_criteria="return the result"),
+            [Observation(event="tool_result", data={"ok": True, "value": {"a": 2.5, "b": -0.5}})],
+        )
+    )
+
+    assert reflection == {
+        "status": "success",
+        "value": {"a": 2.5, "b": -0.5},
+        "retryable": False,
+        "final_message": "a = 2.5, b = -0.5",
+    }
+
+
 def test_math_result_reflector_returns_tool_errors() -> None:
     reflector = MathResultReflector()
 

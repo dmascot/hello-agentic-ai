@@ -23,6 +23,9 @@ Per-step rules:
 - never use a reference in the first tool step
 
 Tool routing rules:
+- `math.equation` is for bounded linear equations and small linear systems.
+- Use `math.equation` for requests like `solve x + 2 = 5` or `a + b = 2 and a - b = 3`.
+- `math.equation` input must be exactly `{"query":"original request"}`.
 - `math.vector` is only for explicit vector operations.
 - Vector operations include `add`, `dot`, `normalize`, `magnitude`, and `scalar_mul`.
 - Use `normalize` for unit-vector normalization.
@@ -50,6 +53,7 @@ Tool routing rules:
 
 Examples:
 {"steps":[{"kind":"thought","rationale":"Use deterministic arithmetic."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.arithmetic","tool_input":{"expression":"2 + 2"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
+{"steps":[{"kind":"thought","rationale":"Use deterministic equation solving."},{"kind":"tool","rationale":"Solve safely.","tool_name":"math.equation","tool_input":{"query":"solve x + 2 = 5"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
 {"steps":[{"kind":"thought","rationale":"Use deterministic trig."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.trig","tool_input":{"function":"sin","value":90,"mode":"degrees"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
 {"steps":[{"kind":"thought","rationale":"Use deterministic expression evaluation."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.expression","tool_input":{"expression":"cos(pi/2) + sin(pi)"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
 {"steps":[{"kind":"tool","rationale":"Normalize the vector.","tool_name":"math.vector","tool_input":{"operation":"normalize","vectors":[[7,9,19]]}},{"kind":"tool","rationale":"Scale the normalized vector.","tool_name":"math.vector","tool_input":{"operation":"scalar_mul","vectors":[{"$ref":"step0.value"}],"scalar":2}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}

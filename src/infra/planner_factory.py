@@ -4,6 +4,7 @@ from application.ports.planner import Planner
 from domain.tool import ToolContract
 from domain.tool_names import (
     ARITHMETIC_TOOL_NAME,
+    EQUATION_TOOL_NAME,
     EXPRESSION_TOOL_NAME,
     TRIG_TOOL_NAME,
     VECTOR_TOOL_NAME,
@@ -20,6 +21,7 @@ def build_planner(
     fallback_planner = MathPlanner()
     allowlisted_tools = (
         ARITHMETIC_TOOL_NAME,
+        EQUATION_TOOL_NAME,
         EXPRESSION_TOOL_NAME,
         TRIG_TOOL_NAME,
         VECTOR_TOOL_NAME,

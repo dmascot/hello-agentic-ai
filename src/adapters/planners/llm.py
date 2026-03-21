@@ -16,6 +16,7 @@ from domain.plan import Plan, PlanStep, ToolCall
 from domain.tool import ToolContract
 from domain.tool_names import (
     ARITHMETIC_TOOL_NAME,
+    EQUATION_TOOL_NAME,
     EXPRESSION_TOOL_NAME,
     TRIG_TOOL_NAME,
     VECTOR_TOOL_NAME,
@@ -388,6 +389,8 @@ class LLMPlanner:
             return set(tool_input) == {"expression"} and isinstance(
                 tool_input.get("expression"), str
             )
+        if tool_name == EQUATION_TOOL_NAME:
+            return set(tool_input) == {"query"} and isinstance(tool_input.get("query"), str)
         if tool_name == TRIG_TOOL_NAME:
             return (
                 set(tool_input) == {"function", "value", "mode"}

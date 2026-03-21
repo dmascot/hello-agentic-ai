@@ -4,6 +4,7 @@ import math
 from adapters.planners.math import MathPlanner
 from adapters.reflectors.math_result import MathResultReflector
 from adapters.tools.arithmetic import ArithmeticTool
+from adapters.tools.equation import EquationTool
 from adapters.tools.executor import LocalToolExecutor
 from adapters.tools.expression import ExpressionTool
 from adapters.tools.registry import ToolRegistry
@@ -18,7 +19,15 @@ def build_runtime() -> AgentRuntime:
         planner=MathPlanner(),
         reflector=MathResultReflector(),
         tools=LocalToolExecutor(
-            ToolRegistry([ArithmeticTool(), ExpressionTool(), TrigTool(), VectorTool()])
+            ToolRegistry(
+                [
+                    ArithmeticTool(),
+                    EquationTool(),
+                    ExpressionTool(),
+                    TrigTool(),
+                    VectorTool(),
+                ]
+            )
         ),
     )
 
@@ -56,6 +65,24 @@ def test_runtime_solves_trig_end_to_end() -> None:
 
     assert result.reflection["status"] == "success"
     assert math.isclose(float(result.reflection["value"]), 1.0, rel_tol=0.0, abs_tol=1e-12)
+
+
+def test_runtime_solves_equation_end_to_end() -> None:
+    runtime = build_runtime()
+
+    result = asyncio.run(
+        runtime.run(
+            goal=Goal(
+                description="solve math",
+                success_criteria="return the numeric result",
+            ),
+            user_message="a + b = 2 and a - b = 3",
+        )
+    )
+
+    assert result.reflection["status"] == "success"
+    assert result.reflection["value"] == {"a": 2.5, "b": -0.5}
+    assert result.final_message == "a = 2.5, b = -0.5"
 
 
 def test_runtime_defaults_numeric_trig_input_to_degrees() -> None:

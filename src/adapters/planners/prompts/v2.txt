@@ -23,6 +23,9 @@ Per-step rules:
 - never use a reference in the first tool step
 
 Tool routing:
+- `math.equation`: bounded linear equations and small linear systems
+- use `math.equation` for requests like `solve x + 2 = 5` or `a + b = 2 and a - b = 3`
+- `math.equation` input must be exactly `{"query":"original request"}`
 - `math.arithmetic`: plain arithmetic only
 - if the request contains only arithmetic operators and numbers, use `math.arithmetic`
 - never use `math.expression` for plain arithmetic
@@ -48,6 +51,7 @@ Tool routing:
 
 Examples:
 {"steps":[{"kind":"thought","rationale":"Use deterministic arithmetic."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.arithmetic","tool_input":{"expression":"2 + 2"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
+{"steps":[{"kind":"thought","rationale":"Use deterministic equation solving."},{"kind":"tool","rationale":"Solve safely.","tool_name":"math.equation","tool_input":{"query":"solve x + 2 = 5"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
 `1 + 3 * 2` -> use `math.arithmetic`, not `math.expression`
 {"steps":[{"kind":"thought","rationale":"Use deterministic trig."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.trig","tool_input":{"function":"sin","value":90,"mode":"degrees"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
 {"steps":[{"kind":"thought","rationale":"Use deterministic expression evaluation."},{"kind":"tool","rationale":"Compute safely.","tool_name":"math.expression","tool_input":{"expression":"cos(pi/2) + sin(pi)"}},{"kind":"finish","rationale":"Return result.","final_message":"done"}]}
