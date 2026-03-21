@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     retrieval_backend: str = Field(default="none")
     retrieval_corpus_path: str = Field(default="docs/retrieval")
     retrieval_top_k: int = Field(default=3, ge=1)
+    mcp_backend: str = Field(default="none")
     tool_timeout_seconds: float = Field(default=5.0, gt=0.0)
     llm_provider: str = Field(default="none")
     llm_model: str = Field(default="gpt-5-mini")

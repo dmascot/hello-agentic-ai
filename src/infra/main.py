@@ -6,6 +6,7 @@ from adapters.reflectors.math_result import MathResultReflector
 from adapters.tools.arithmetic import ArithmeticTool
 from adapters.tools.executor import LocalToolExecutor
 from adapters.tools.expression import ExpressionTool
+from adapters.tools.mcp_proxy import MCPToolProxy
 from adapters.tools.registry import ToolRegistry
 from adapters.tools.trig import TrigTool
 from adapters.tools.vector import VectorTool
@@ -16,6 +17,7 @@ from domain.goal import Goal
 from infra.cli import parse_args
 from infra.explainer_factory import build_explainer
 from infra.logging import configure_logging
+from infra.mcp_factory import build_mcp_client
 from infra.memory_factory import build_memory_store
 from infra.planner_factory import build_planner
 from infra.settings import Settings
@@ -133,9 +135,23 @@ def main() -> None:
     settings = Settings()
     configure_logging(settings.log_level)
     args = parse_args()
-    tool_registry = ToolRegistry([ArithmeticTool(), ExpressionTool(), TrigTool(), VectorTool()])
+    mcp_client = build_mcp_client(settings)
+    mcp_tools = []
+    if mcp_client is not None:
+        capabilities = asyncio.run(mcp_client.list_capabilities())
+        mcp_tools = [
+            MCPToolProxy(client=mcp_client, capability=capability)
+            for capability in capabilities
+        ]
+    tool_registry = ToolRegistry(
+        [ArithmeticTool(), ExpressionTool(), TrigTool(), VectorTool(), *mcp_tools]
+    )
     tool_executor = LocalToolExecutor(tool_registry)
-    planner = build_planner(settings)
+    planner = build_planner(
+        settings,
+        tuple(tool.name for tool in mcp_tools),
+        {tool.name: tool.contract for tool in mcp_tools},
+    )
     explainer = build_explainer(settings) if args.explain else None
     memory_store = build_memory_store(settings)
 

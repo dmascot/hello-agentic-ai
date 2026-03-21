@@ -1,5 +1,6 @@
 from adapters.planners.llm import LLMPlanner
 from adapters.planners.math import MathPlanner
+from domain.tool import ToolContract
 from infra.planner_factory import build_planner
 from infra.settings import Settings
 
@@ -33,3 +34,22 @@ def test_build_planner_returns_llm_planner_for_ollama() -> None:
 
     assert isinstance(planner, LLMPlanner)
     assert planner._prompt_name == "default"
+
+
+def test_build_planner_includes_extra_allowlisted_tool_names() -> None:
+    settings = Settings(llm_provider="ollama", llm_model="llama3.2")
+
+    planner = build_planner(
+        settings,
+        extra_tool_names=("mcp.math.square",),
+        extra_tool_contracts={
+            "mcp.math.square": ToolContract(
+                required=("value",),
+                properties={"value": "float"},
+            )
+        },
+    )
+
+    assert isinstance(planner, LLMPlanner)
+    assert "mcp.math.square" in planner._allowlisted_tools
+    assert planner._tool_contracts["mcp.math.square"].required == ("value",)

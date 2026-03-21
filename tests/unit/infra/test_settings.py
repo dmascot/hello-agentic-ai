@@ -16,6 +16,7 @@ def test_settings_defaults(monkeypatch) -> None:
     monkeypatch.delenv("MATH_TUTOR_RETRIEVAL_BACKEND", raising=False)
     monkeypatch.delenv("MATH_TUTOR_RETRIEVAL_CORPUS_PATH", raising=False)
     monkeypatch.delenv("MATH_TUTOR_RETRIEVAL_TOP_K", raising=False)
+    monkeypatch.delenv("MATH_TUTOR_MCP_BACKEND", raising=False)
     monkeypatch.delenv("MATH_TUTOR_TOOL_TIMEOUT_SECONDS", raising=False)
     monkeypatch.delenv("MATH_TUTOR_LLM_PROVIDER", raising=False)
     monkeypatch.delenv("MATH_TUTOR_LLM_MODEL", raising=False)
@@ -39,6 +40,7 @@ def test_settings_defaults(monkeypatch) -> None:
     assert settings.retrieval_backend == "none"
     assert settings.retrieval_corpus_path == "docs/retrieval"
     assert settings.retrieval_top_k == 3
+    assert settings.mcp_backend == "none"
     assert settings.llm_provider == "none"
     assert settings.llm_model == "gpt-5-mini"
     assert settings.llm_prompt_name == "default"
@@ -57,6 +59,7 @@ def test_settings_reads_environment_overrides(monkeypatch) -> None:
     monkeypatch.setenv("MATH_TUTOR_RETRIEVAL_BACKEND", "local")
     monkeypatch.setenv("MATH_TUTOR_RETRIEVAL_CORPUS_PATH", "/tmp/retrieval")
     monkeypatch.setenv("MATH_TUTOR_RETRIEVAL_TOP_K", "4")
+    monkeypatch.setenv("MATH_TUTOR_MCP_BACKEND", "static")
     monkeypatch.setenv("MATH_TUTOR_TOOL_TIMEOUT_SECONDS", "2.5")
     monkeypatch.setenv("MATH_TUTOR_LLM_PROVIDER", "ollama")
     monkeypatch.setenv("MATH_TUTOR_LLM_MODEL", "llama3.2")
@@ -76,6 +79,7 @@ def test_settings_reads_environment_overrides(monkeypatch) -> None:
     assert settings.retrieval_backend == "local"
     assert settings.retrieval_corpus_path == "/tmp/retrieval"
     assert settings.retrieval_top_k == 4
+    assert settings.mcp_backend == "static"
     assert settings.tool_timeout_seconds == 2.5
     assert settings.llm_provider == "ollama"
     assert settings.llm_model == "llama3.2"

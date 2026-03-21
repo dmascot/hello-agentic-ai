@@ -13,6 +13,7 @@ from domain.agent_state import AgentState
 from domain.goal import Goal
 from domain.observation import Observation
 from domain.plan import Plan, PlanStep, ToolCall
+from domain.tool import ToolContract
 from domain.tool_names import (
     ARITHMETIC_TOOL_NAME,
     EXPRESSION_TOOL_NAME,
@@ -54,6 +55,7 @@ class LLMPlanner:
         router: LLMRouter,
         fallback_planner: Planner,
         allowlisted_tools: tuple[str, ...],
+        tool_contracts: dict[str, ToolContract] | None = None,
         max_steps: int,
         prompt_name: str = "default",
         prompt_dir: Path | None = None,
@@ -62,6 +64,7 @@ class LLMPlanner:
         self._router = router
         self._fallback_planner = fallback_planner
         self._allowlisted_tools = set(allowlisted_tools)
+        self._tool_contracts = dict(tool_contracts or {})
         self._max_steps = max_steps
         self._prompt_name = prompt_name
         self._prompt_dir = prompt_dir or Path(__file__).with_name("prompts")
@@ -392,7 +395,14 @@ class LLMPlanner:
                 tool_input,
                 available_refs=available_refs,
             )
-        return False
+        contract = self._tool_contracts.get(tool_name)
+        if contract is None:
+            return False
+        return self._tool_input_matches_contract(
+            tool_input,
+            contract=contract,
+            available_refs=available_refs,
+        )
 
     def _vector_input_is_compatible(
         self,
@@ -429,3 +439,45 @@ class LLMPlanner:
         if match is None:
             return False
         return int(match.group("index")) < available_refs
+
+    def _tool_input_matches_contract(
+        self,
+        tool_input: dict[str, Any],
+        *,
+        contract: ToolContract,
+        available_refs: int,
+    ) -> bool:
+        if not contract.allow_extra and set(tool_input) - set(contract.properties):
+            return False
+        if any(key not in tool_input for key in contract.required):
+            return False
+        return all(
+            self._field_value_matches_type(
+                tool_input[key],
+                expected_type=expected_type,
+                available_refs=available_refs,
+            )
+            for key, expected_type in contract.properties.items()
+            if key in tool_input
+        )
+
+    def _field_value_matches_type(
+        self,
+        value: object,
+        *,
+        expected_type: str,
+        available_refs: int,
+    ) -> bool:
+        if self._is_valid_reference(value, available_refs):
+            return True
+        if expected_type == "str":
+            return isinstance(value, str)
+        if expected_type == "int":
+            return isinstance(value, int) and not isinstance(value, bool)
+        if expected_type == "float":
+            return isinstance(value, int | float) and not isinstance(value, bool)
+        if expected_type == "bool":
+            return isinstance(value, bool)
+        if expected_type == "list":
+            return isinstance(value, list)
+        return False

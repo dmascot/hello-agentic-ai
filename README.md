@@ -111,3 +111,19 @@ When retrieval is enabled and `--explain` is used, the explainer can cite retrie
 ```text
 Sources: doc_id
 ```
+
+## MCP Configuration
+
+Enable the current static MCP backend:
+
+```bash
+export MATH_TUTOR_MCP_BACKEND=static
+```
+
+This adds discovered MCP capabilities into the same runtime tool registry and LLM planner allowlist used for local tools.
+
+Current Phase 11 note:
+
+- the first backend is intentionally small
+- it exposes `mcp.math.square`
+- deterministic parsing does not yet route plain natural-language requests directly to MCP capabilities

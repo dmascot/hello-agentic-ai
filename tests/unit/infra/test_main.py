@@ -61,6 +61,7 @@ def test_main_prints_answer_and_explanation(monkeypatch, capsys) -> None:
             "memory_backend": "none",
             "memory_retrieval_limit": 3,
             "memory_namespace": "default",
+            "mcp_backend": "none",
             "llm_provider": "ollama",
             "llm_debug": False,
         },
@@ -76,9 +77,13 @@ def test_main_prints_answer_and_explanation(monkeypatch, capsys) -> None:
     monkeypatch.setattr("infra.main.ExpressionTool", lambda: object())
     monkeypatch.setattr("infra.main.TrigTool", lambda: object())
     monkeypatch.setattr("infra.main.VectorTool", lambda: object())
-    monkeypatch.setattr("infra.main.build_planner", lambda settings: object())
+    monkeypatch.setattr(
+        "infra.main.build_planner",
+        lambda settings, extra_tool_names=(), extra_tool_contracts=None: object(),
+    )
     monkeypatch.setattr("infra.main.build_explainer", lambda settings: StubExplainer())
     monkeypatch.setattr("infra.main.build_memory_store", lambda settings: None)
+    monkeypatch.setattr("infra.main.build_mcp_client", lambda settings: None)
     monkeypatch.setattr("infra.main.MathResultReflector", lambda: object())
     monkeypatch.setattr("infra.main.RetryPolicy", lambda max_retries: object())
     monkeypatch.setattr("infra.main.AgentRuntime", lambda **kwargs: StubRuntime())
@@ -123,6 +128,7 @@ def test_main_session_mode_reuses_state(monkeypatch, capsys) -> None:
             "memory_backend": "none",
             "memory_retrieval_limit": 3,
             "memory_namespace": "default",
+            "mcp_backend": "none",
             "llm_provider": "none",
             "llm_debug": False,
         },
@@ -138,9 +144,13 @@ def test_main_session_mode_reuses_state(monkeypatch, capsys) -> None:
     monkeypatch.setattr("infra.main.ExpressionTool", lambda: object())
     monkeypatch.setattr("infra.main.TrigTool", lambda: object())
     monkeypatch.setattr("infra.main.VectorTool", lambda: object())
-    monkeypatch.setattr("infra.main.build_planner", lambda settings: object())
+    monkeypatch.setattr(
+        "infra.main.build_planner",
+        lambda settings, extra_tool_names=(), extra_tool_contracts=None: object(),
+    )
     monkeypatch.setattr("infra.main.build_explainer", lambda settings: None)
     monkeypatch.setattr("infra.main.build_memory_store", lambda settings: None)
+    monkeypatch.setattr("infra.main.build_mcp_client", lambda settings: None)
     monkeypatch.setattr("infra.main.MathResultReflector", lambda: object())
     monkeypatch.setattr("infra.main.RetryPolicy", lambda max_retries: object())
     monkeypatch.setattr("infra.main.AgentRuntime", lambda **kwargs: SessionRuntime())

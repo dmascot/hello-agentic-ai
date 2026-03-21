@@ -7,6 +7,7 @@ from adapters.planners.math import MathPlanner
 from domain.goal import Goal
 from domain.observation import Observation
 from domain.plan import Plan
+from domain.tool import ToolContract
 from domain.tool_names import ARITHMETIC_TOOL_NAME, EXPRESSION_TOOL_NAME, TRIG_TOOL_NAME
 
 
@@ -554,6 +555,48 @@ def test_llm_planner_accepts_bounded_multi_step_plan_with_intermediate_reference
         "vectors": [{"$ref": "step0.value"}],
         "scalar": 2,
     }
+    assert planner.planning_metadata()["fallback"] is False
+
+
+def test_llm_planner_accepts_mcp_tool_when_input_matches_discovered_contract() -> None:
+    planner = LLMPlanner(
+        router=StaticLLMRouter(
+            default_client=StubLLMClient(
+                """
+                {
+                  "steps": [
+                    {
+                      "kind": "tool",
+                      "tool_name": "mcp.math.square",
+                      "tool_input": {"value": 7}
+                    }
+                  ]
+                }
+                """
+            )
+        ),
+        fallback_planner=MathPlanner(),
+        allowlisted_tools=(ARITHMETIC_TOOL_NAME, "mcp.math.square"),
+        tool_contracts={
+            "mcp.math.square": ToolContract(
+                required=("value",),
+                properties={"value": "float"},
+            )
+        },
+        max_steps=4,
+    )
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve", success_criteria="be correct"),
+            "square 7",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_name == "mcp.math.square"
+    assert plan.steps[0].tool_call.tool_input == {"value": 7}
     assert planner.planning_metadata()["fallback"] is False
 
 
