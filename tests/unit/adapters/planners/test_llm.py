@@ -558,6 +558,48 @@ def test_llm_planner_accepts_bounded_multi_step_plan_with_intermediate_reference
     assert planner.planning_metadata()["fallback"] is False
 
 
+def test_llm_planner_normalizes_vector_norm_to_magnitude() -> None:
+    planner = LLMPlanner(
+        router=StaticLLMRouter(
+            default_client=StubLLMClient(
+                """
+                {
+                  "steps": [
+                    {
+                      "kind": "tool",
+                      "tool_name": "math.vector",
+                      "tool_input": {"operation": "norm", "vectors": [[3, 4]]}
+                    }
+                  ]
+                }
+                """
+            )
+        ),
+        fallback_planner=MathPlanner(),
+        allowlisted_tools=(
+            ARITHMETIC_TOOL_NAME,
+            EXPRESSION_TOOL_NAME,
+            TRIG_TOOL_NAME,
+            "math.vector",
+        ),
+        max_steps=4,
+    )
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve", success_criteria="be correct"),
+            "vector norm [3, 4]",
+            [],
+        )
+    )
+
+    assert plan.steps[0].tool_call is not None
+    assert plan.steps[0].tool_call.tool_input == {
+        "operation": "magnitude",
+        "vectors": [[3, 4]],
+    }
+
+
 def test_llm_planner_accepts_mcp_tool_when_input_matches_discovered_contract() -> None:
     planner = LLMPlanner(
         router=StaticLLMRouter(
@@ -598,6 +640,85 @@ def test_llm_planner_accepts_mcp_tool_when_input_matches_discovered_contract() -
     assert plan.steps[0].tool_call.tool_name == "mcp.math.square"
     assert plan.steps[0].tool_call.tool_input == {"value": 7}
     assert planner.planning_metadata()["fallback"] is False
+
+
+def test_llm_planner_rejects_mcp_square_for_square_root_request() -> None:
+    planner = LLMPlanner(
+        router=StaticLLMRouter(
+            default_client=StubLLMClient(
+                """
+                {
+                  "steps": [
+                    {
+                      "kind": "tool",
+                      "tool_name": "mcp.math.square",
+                      "tool_input": {"value": 99}
+                    }
+                  ]
+                }
+                """
+            )
+        ),
+        fallback_planner=MathPlanner(),
+        allowlisted_tools=(ARITHMETIC_TOOL_NAME, "mcp.math.square"),
+        tool_contracts={
+            "mcp.math.square": ToolContract(
+                required=("value",),
+                properties={"value": "float"},
+            )
+        },
+        max_steps=4,
+    )
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve", success_criteria="be correct"),
+            "what is square root of 99",
+            [],
+        )
+    )
+
+    assert planner.planning_metadata()["fallback"] is True
+    assert plan.steps[0].kind == "finish"
+
+
+def test_llm_planner_rejects_vector_normalize_for_magnitude_request() -> None:
+    planner = LLMPlanner(
+        router=StaticLLMRouter(
+            default_client=StubLLMClient(
+                """
+                {
+                  "steps": [
+                    {
+                      "kind": "tool",
+                      "tool_name": "math.vector",
+                      "tool_input": {"operation": "normalize", "vectors": [[3, 4]]}
+                    }
+                  ]
+                }
+                """
+            )
+        ),
+        fallback_planner=MathPlanner(),
+        allowlisted_tools=(
+            ARITHMETIC_TOOL_NAME,
+            EXPRESSION_TOOL_NAME,
+            TRIG_TOOL_NAME,
+            "math.vector",
+        ),
+        max_steps=4,
+    )
+
+    plan = asyncio.run(
+        planner.create_plan(
+            Goal(description="solve", success_criteria="be correct"),
+            "what is the magnitude of vector [3, 4]",
+            [],
+        )
+    )
+
+    assert planner.planning_metadata()["fallback"] is True
+    assert plan.steps[0].kind == "finish"
 
 
 def test_llm_planner_rejects_forward_intermediate_reference() -> None:

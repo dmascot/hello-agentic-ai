@@ -26,8 +26,12 @@ Tool routing rules:
 - `math.vector` is only for explicit vector operations.
 - Vector operations include `add`, `dot`, `normalize`, `magnitude`, and `scalar_mul`.
 - Use `normalize` for unit-vector normalization.
-- Treat `norm` as an alias for `normalize`.
+- Treat `norm` as an alias for `magnitude`.
 - For direct vector requests, use literal vectors directly in `vectors`, not refs.
+- If `mcp.math.square` is available, it means only `x * x`.
+- Never use `mcp.math.square` for `square root`, `sqrt`, `root`, `cube root`, or any root operation.
+- `square` and `square root` are different operations.
+- `normalize`, `magnitude`, and `norm` are not interchangeable.
 - `math.arithmetic` is only for expressions with no function calls and no trig syntax.
 - Never send any expression containing `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, or `pi`-based trig syntax to `math.arithmetic`.
 - Never put step references inside arithmetic or expression strings.
@@ -53,3 +57,4 @@ Bad: {"steps":[{"kind":"tool","tool_name":"math.arithmetic","tool_input":{"expre
 Good for `sin(3) + cos(4)`: one `math.expression` step with `{"expression":"sin(3) + cos(4)"}`.
 Bad first step: {"steps":[{"kind":"tool","tool_name":"math.vector","tool_input":{"operation":"scalar_mul","vectors":[{"$ref":"step0.value"}],"scalar":2}}]}
 Good for `scale vector [2, 3] by 2`: {"steps":[{"kind":"tool","tool_name":"math.vector","tool_input":{"operation":"scalar_mul","vectors":[[2,3]],"scalar":2}}]}
+Bad: `square root of 99` -> never use `mcp.math.square`

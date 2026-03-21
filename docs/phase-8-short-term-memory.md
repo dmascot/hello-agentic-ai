@@ -94,7 +94,7 @@ Supported examples:
 
 - vector follow-up:
   - previous result is a vector
-  - follow-up: `show me the norm too`
+  - follow-up: `show me the norm too` for magnitude
   - follow-up: `normalize it`
   - follow-up: `scale it by 2`
 

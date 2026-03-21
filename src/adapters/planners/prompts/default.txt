@@ -36,8 +36,12 @@ Tool usage rules:
 - `math.vector` is for explicit vector operations only.
 - Vector operations include `add`, `dot`, `normalize`, `magnitude`, and `scalar_mul`.
 - Use `normalize` for unit-vector normalization.
-- Treat `norm` as an alias for `normalize`.
+- Treat `norm` as an alias for `magnitude`.
 - For direct vector requests, put literal vectors directly in `vectors`; do not invent refs.
+- If `mcp.math.square` is available, it means only `x * x`.
+- Never use `mcp.math.square` for `square root`, `sqrt`, `root`, `cube root`, or any root operation.
+- `square` and `square root` are different operations.
+- `normalize`, `magnitude`, and `norm` are not interchangeable.
 
 Multi-step example:
 {"steps": [{"kind": "tool", "rationale": "Normalize the vector.", "tool_name": "math.vector", "tool_input": {"operation": "normalize", "vectors": [[7, 9, 19]]}}, {"kind": "tool", "rationale": "Scale the normalized vector.", "tool_name": "math.vector", "tool_input": {"operation": "scalar_mul", "vectors": [{"$ref": "step0.value"}], "scalar": 2}}, {"kind": "finish", "rationale": "Return the computed result.", "final_message": "done"}]}
@@ -59,3 +63,7 @@ Standalone trig example:
 
 Composed trig example:
 {"steps": [{"kind": "thought", "rationale": "Use deterministic expression evaluation."}, {"kind": "tool", "rationale": "Compute safely.", "tool_name": "math.expression", "tool_input": {"expression": "cos(pi/2) + sin(pi)"}}, {"kind": "finish", "rationale": "Return the computed result.", "final_message": "done"}]}
+
+MCP ambiguity example:
+Do not use `mcp.math.square` for `square root of 99`.
+If there is no `sqrt` or root capability, do not pretend `square` is the same thing.

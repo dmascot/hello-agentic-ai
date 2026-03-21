@@ -165,7 +165,7 @@ def test_math_planner_routes_vector_normalize_requests() -> None:
     }
 
 
-def test_math_planner_treats_norm_as_normalize_alias() -> None:
+def test_math_planner_treats_norm_as_magnitude_alias() -> None:
     planner = MathPlanner()
 
     plan = asyncio.run(
@@ -179,7 +179,7 @@ def test_math_planner_treats_norm_as_normalize_alias() -> None:
     assert plan.steps[0].tool_call is not None
     assert plan.steps[0].tool_call.tool_name == VECTOR_TOOL_NAME
     assert plan.steps[0].tool_call.tool_input == {
-        "operation": "normalize",
+        "operation": "magnitude",
         "vectors": [[3.0, 4.0]],
     }
 

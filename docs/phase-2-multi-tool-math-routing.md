@@ -133,7 +133,7 @@ Successful output includes:
 
 User-facing aliases:
 
-- `norm` routes to `normalize`
+- `norm` routes to `magnitude`
 
 Input shape:
 

@@ -28,11 +28,11 @@ VECTOR_OPERATION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 NORMALIZE_VECTOR_PATTERN = re.compile(
-    r"^(?P<operation>normalize|norm)\s+vector\b(?P<body>.*)$",
+    r"^(?P<operation>normalize|magnitude|norm)\s+vector\b(?P<body>.*)$",
     re.IGNORECASE,
 )
 NORMALIZE_THEN_SCALE_PATTERN = re.compile(
-    r"^(?P<operation>normalize|norm)\s+vector\s+(?P<vector>\[[^\]]+\])\s+"
+    r"^(?P<operation>normalize)\s+vector\s+(?P<vector>\[[^\]]+\])\s+"
     r"(?:then|than)\s+(?:scale|scalar\s+multiply|scalar_mul)\s+(?:it\s+)?by\s+"
     r"(?P<scalar>[-+]?\d+(?:\.\d+)?)$",
     re.IGNORECASE,
@@ -46,7 +46,7 @@ FOLLOW_UP_VECTOR_MAGNITUDE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 FOLLOW_UP_VECTOR_NORMALIZE_PATTERN = re.compile(
-    r"^(?:normalize|norm(?:alize)?)\s+(?:it|that|the\s+result|the\s+vector)$",
+    r"^(?:normalize)\s+(?:it|that|the\s+result|the\s+vector)$",
     re.IGNORECASE,
 )
 FOLLOW_UP_VECTOR_SCALE_PATTERN = re.compile(
@@ -241,7 +241,7 @@ class MathPlanner:
         body = match.group("body").strip()
         normalized_operation = {
             "scale": "scalar_mul",
-            "norm": "normalize",
+            "norm": "magnitude",
         }.get(operation, operation)
 
         try:

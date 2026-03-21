@@ -95,6 +95,7 @@ class LLMPlanner:
             domain_plan = self._sanitize_plan(
                 plan=self._to_domain_plan(llm_plan),
                 fallback_plan=fallback_plan,
+                user_message=user_message,
             )
             self._last_metadata = {
                 "planner": "llm",
@@ -273,7 +274,7 @@ class LLMPlanner:
             raise ValueError("LLM plan must include at least one tool step.")
         return Plan(steps=domain_steps)
 
-    def _sanitize_plan(self, *, plan: Plan, fallback_plan: Plan) -> Plan:
+    def _sanitize_plan(self, *, plan: Plan, fallback_plan: Plan, user_message: str) -> Plan:
         llm_tool_steps = [step for step in plan.steps if step.kind == "tool"]
         fallback_tool_steps = [step for step in fallback_plan.steps if step.kind == "tool"]
 
@@ -296,6 +297,13 @@ class LLMPlanner:
             ):
                 raise ValueError(
                     "LLM selected a tool input shape that does not match the tool schema."
+                )
+            if not self._tool_request_is_semantically_compatible(
+                user_message=user_message,
+                tool_call=normalized_tool_call,
+            ):
+                raise ValueError(
+                    "LLM selected a tool that does not match the requested operation."
                 )
             normalized_llm_tool_calls.append(normalized_tool_call)
             normalized_steps.append(
@@ -359,7 +367,7 @@ class LLMPlanner:
         operation = tool_input.get("operation")
         if isinstance(operation, str):
             tool_input["operation"] = {
-                "norm": "normalize",
+                "norm": "magnitude",
                 "normalize": "normalize",
                 "multiply_scalar": "scalar_mul",
                 "scale": "scalar_mul",
@@ -439,6 +447,33 @@ class LLMPlanner:
         if match is None:
             return False
         return int(match.group("index")) < available_refs
+
+    def _tool_request_is_semantically_compatible(
+        self,
+        *,
+        user_message: str,
+        tool_call: ToolCall,
+    ) -> bool:
+        normalized_message = user_message.lower()
+        if tool_call.tool_name == "mcp.math.square":
+            if any(
+                phrase in normalized_message
+                for phrase in ("square root", "sqrt", "cube root", "cuberoot", "root of")
+            ):
+                return False
+        if tool_call.tool_name == VECTOR_TOOL_NAME:
+            operation = tool_call.tool_input.get("operation")
+            if operation == "normalize" and "magnitude" in normalized_message:
+                return False
+            if (
+                operation == "normalize"
+                and re.search(r"\bnorm\b", normalized_message) is not None
+                and "normalize" not in normalized_message
+            ):
+                return False
+            if operation == "magnitude" and "normalize" in normalized_message:
+                return False
+        return True
 
     def _tool_input_matches_contract(
         self,

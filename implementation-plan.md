@@ -786,7 +786,7 @@ Scope:
 
 Examples:
 - "now do it in degrees"
-- "show me the norm too"
+- "show me the norm too" for vector magnitude
 - "differentiate that result"
 
 Production concerns:
